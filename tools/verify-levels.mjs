@@ -125,15 +125,16 @@ function verify(lv, idx) {
         seen.add(nk); q.push({ k: nk, d: cur.d + 1 });
       }
     }
-    return goalDepth;
+    return { depth: goalDepth, seen };
   };
 
-  const minJumps = bfs(false);
-  const withoutHelpers = bfs(true);
+  const full = bfs(false), noHelp = bfs(true);
+  const minJumps = full.depth, withoutHelpers = noHelp.depth;
   const directLandings = landings.filter(l => l.to === gk).length;
   const ok = minJumps > 0 && minJumps <= 4 && withoutHelpers === -1;
   console.log(`关卡 ${idx}: 目标最小跳数=${minJumps}  禁用箱子/踏板后=${withoutHelpers === -1 ? '不可达 ✓' : '可达 ✗'}  直接落到目标的起跳组合=${directLandings}  ${ok ? 'PASS' : 'FAIL'}`);
-  if (!ok) console.log(`  可达面: ${[...edges.keys()].join(' | ')}`);
+  console.log(`  实际可达面: ${[...full.seen].join(' | ')}`);
+  if (!ok) console.log(`  全部起跳面: ${[...edges.keys()].join(' | ')}`);
   return { ok, minJumps, withoutHelpers, directLandings };
 }
 
