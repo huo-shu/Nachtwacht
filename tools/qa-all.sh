@@ -3,6 +3,7 @@
 set -e
 cd "$(dirname "$0")/.."
 echo "===== preflight ====="; node tools/preflight.mjs
+echo "===== invariants ====="; node tools/check-invariants.mjs
 echo "===== levels =====";    node tools/verify-levels.mjs
 echo "===== generic =====";   node tools/qa.mjs
 echo "===== mechanics ====="; node tools/qa-mechanics.mjs
