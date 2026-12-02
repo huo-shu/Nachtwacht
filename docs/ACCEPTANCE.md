@@ -1,5 +1,20 @@
 # 验收矩阵与调试钩子
 
+## v0.2 视觉与玩法检查（V1–V8）
+
+| # | 检查项 | 判据 | 工具 |
+|---|---|---|---|
+| V1 | 缩略图辨识 | 200px 宽、去文字、打乱顺序后 6/6 认对 | `tools/qa-visual.mjs` 生成 + 人工 |
+| V2 | 墨色分离 | 六作品非背景像素平均色两两 ΔE > 20（比较墨色，不是底色） | `tools/qa-visual.mjs` |
+| V3 | 竖屏占比 | 主体内容行 / 24 行 ≥ 0.65（G2 ≥0.45、G5 ≥0.70） | `tools/qa-visual.mjs` |
+| V4 | 动效存在 | 注入事件后连续 3 帧像素差 > 阈值 | 人工 + CDP |
+| V5 | 新玩法断言 | G1 nearMiss / G2 星级 / G3 hold / G4 导出 / G5 hold / G6 回礼 | `tools/qa-mechanics.mjs` 扩展 |
+| V6 | 机制回归 | v1.0 原有断言全部不回归 | `tools/qa-mechanics.mjs` |
+| V7 | 关卡回归 | 8 关全 PASS，禁用借力后不可达 | `tools/verify-levels.mjs` |
+| V8 | 性能 | `?debug=1` 面板单帧 ≤8ms | 人工读数 |
+
+`docs/shots/v02-thumbs/` 存放 V1 用的 200px 缩略图；`v02-*.png` 为 375×667 验收图。
+
 ## 通用检查（A1–A8）
 
 | # | 检查项 | 判据 | 工具 |
