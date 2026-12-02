@@ -105,7 +105,9 @@ function verify(lv, idx) {
   const start = surfs.find(s => Math.abs(s.y - spawnY) < 2 && spawnX >= s.x && spawnX <= s.x + s.w);
   if (!start) return { ok: false, msg: `关卡 ${idx}: spawn 不在任何可站立面上` };
 
-  const gk = key(lv.goal, -1);
+  const goalSurf = surfs.find(s => s.type === 'goal');
+  if (!goalSurf) return { ok: false, msg: `关卡 ${idx}: 缺少 goal 表面` };
+  const gk = key(goalSurf, surfs.indexOf(goalSurf));
   // BFS 全部可达
   const bfs = (blockHelpers) => {
     const seen = new Set([key(start, surfs.indexOf(start))]);
