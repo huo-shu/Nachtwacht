@@ -49,6 +49,8 @@ try {
     // A4 触摸不滚动
     if (t !== 'index.html') {
       await b.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 2, mobile: true });
+      // CDP 改视口不保证触发 resize；显式派发，避免截图仍是桌面尺寸而被裁切
+      await b.eval('dispatchEvent(new Event("resize"))');
       await new Promise(r => setTimeout(r, 120));
       const y0 = await b.eval('scrollY');
       await b.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 180, y: 340 }] });

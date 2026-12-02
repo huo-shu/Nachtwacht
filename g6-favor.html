@@ -491,6 +491,11 @@ function drawSummary(){
 }
 
 function render(){
+  ctx.save();
+  ctx.fillStyle = '#0b0d12';
+  ctx.fillRect(0,0,innerWidth,innerHeight);
+  ctx.translate(ox, oy);
+  ctx.scale(scale, scale);
   ctx.fillStyle = '#0b0d12';
   ctx.fillRect(0,0,WORLD.w,WORLD.h);
   if (view==='ledger') drawLedger();
@@ -510,6 +515,7 @@ function render(){
       'fps=' + fps.toFixed(0) + '  steps=' + lastSteps + '\n' +
       (migrateNotes.length ? 'migrate: ' + migrateNotes.slice(0,2).join(' | ') : 'migrate: -');
   }
+  ctx.restore();
 }
 
 function frame(now){
