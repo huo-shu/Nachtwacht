@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>这一下，像什么</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;background:#0b0d12;overflow:hidden;touch-action:none;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif}
+  #cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  #hint{position:absolute;left:50%;top:30px;transform:translateX(-50%);color:rgba(255,255,255,.30);font-size:13px;letter-spacing:.10em;white-space:nowrap;pointer-events:none;animation:hintFade 6s ease forwards}
+  @keyframes hintFade{0%,55%{opacity:1}100%{opacity:.22}}
+  #chips{position:absolute;left:0;right:0;bottom:0;height:74px;display:flex;align-items:center;gap:10px;padding:0 16px;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  #chips::-webkit-scrollbar{display:none}
+  .chip{flex:0 0 auto;padding:9px 15px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.10);color:rgba(255,255,255,.74);font-size:13px;letter-spacing:.08em;white-space:nowrap}
+  #dbg{position:absolute;left:0;top:0;max-width:100%;padding:6px 9px;background:rgba(0,0,0,.76);color:#9fe8c8;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;pointer-events:none;display:none}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="hint">画一笔，看看像什么</div>
+<div id="chips"></div>
+<div id="dbg"></div>
+<script>
+(function(){
+'use strict';
+
+/* 顶部唯一可调参数 */
+const TUNE = {
+  dedupeMs: 4, resampleStep: 2, minDScale: 0.15,
+  vAvgMax: 4, vVolMax: 30, jitterMax: 6,
+  earlyMs: 100, tailFrac: 0.15, turnDeg: 20,
+  wMax: 9, pressNoise: 0.15, featherFrac: 0.08,
+  flyPxMin: 6, flyPxMax: 14, flyPiecesMin: 2, flyPiecesMax: 6,
+  fastFrac: 0.75, hueSlow: 258, hueFast: 24,
+  labelSize: 20, fadeMs: 260
+};
+const FONT = '"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
+const LABELS = ['手抖了','在犹豫','果断收住','急而不定','干净利落','稳但偏沉','心里没底','绕来绕去','走走停停','轻轻一划','慢慢吞吞','一路到底'];
+
+/* 12 条规则：首个命中即返回，顺序不可颠倒 */
+const RULES = [
+  f => f.dur < 0.18,
+  f => f.len < 0.15 && f.vAvg < 0.35,
+  f => f.decisive > 0.7 && f.tail < 0.35 && f.vAvg > 0.3,
+  f => f.vAvg > 0.35 && f.vVol > 0.55 && f.jitter > 0.6,
+  f => f.vAvg > 0.35 && f.vVol < 0.35 && f.jitter < 0.4 && f.tail > 0.6,
+  f => f.vAvg < 0.12 && f.vVol < 0.3 && f.len > 1.2,
+  f => f.vAvg < 0.15 && f.jitter > 0.45,
+  f => f.vAvg > 0.22 && f.jitter > 0.75,
+  f => f.vVol > 0.7 && f.vAvg < 0.25,
+  f => f.len < 0.5 && f.vAvg > 0.3,
+  f => f.vAvg < 0.08 && f.dur > 2.5,
+  f => f.jitter < 0.25 && f.vVol < 0.4
+];
+/* 兜底质心：[vAvg,vVol,jitter,decisive,dur(归一化),len(归一化),tail] 手写原型 */
+const PROTOS = [
+  [.30,.60,.55,.50,.01,.06,.50],  // 手抖了
+  [.15,.20,.30,.30,.07,.05,.50],  // 在犹豫
+  [.60,.35,.20,.92,.12,.40,.12],  // 果断收住
+  [.80,.90,.85,.55,.14,.60,.50],  // 急而不定
+  [.65,.12,.12,.70,.14,.55,.85],  // 干净利落
+  [.10,.10,.10,.45,.60,.75,.50],  // 稳但偏沉
+  [.12,.30,.65,.30,.30,.35,.50],  // 心里没底
+  [.45,.45,.98,.40,.40,.90,.50],  // 绕来绕去
+  [.16,.92,.45,.30,.50,.40,.50],  // 走走停停
+  [.55,.20,.10,.60,.07,.15,.50],  // 轻轻一划
+  [.05,.10,.10,.30,.80,.55,.50],  // 慢慢吞吞
+  [.35,.15,.10,.50,.20,.55,.70]   // 一路到底
+];
+
+const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
+const lerp=(a,b,t)=>a+(b-a)*t;
+function smoothstep(x){x=clamp(x,0,1);return x*x*(3-2*x)}
+function std(a){if(!a.length)return 0;let m=0;for(let i=0;i<a.length;i++)m+=a[i];m/=a.length;let s=0;for(let i=0;i<a.length;i++)s+=(a[i]-m)*(a[i]-m);return Math.sqrt(s/a.length)}
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+/* ---- 统一运行时骨架（逐字复用 CONVENTIONS 第 2.1 / 2.2 / 2.3 节） ---- */
+const WORLD = { w: 400, h: 700 };
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d', { alpha: false });
+let scale = 1, ox = 0, oy = 0, DPR = 1;
+function resize(){
+  const dpr = Math.min(devicePixelRatio || 1, 2);   // 上限 2，避免高分屏掉帧
+  DPR = dpr;
+  const cw = innerWidth, ch = innerHeight;
+  cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+  cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
+  scale = Math.min(cw / WORLD.w, ch / WORLD.h);
+  ox = (cw - WORLD.w * scale) / 2; oy = (ch - WORLD.h * scale) / 2;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 120));
+function toWorld(e){
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left - ox) / scale, y: (e.clientY - r.top - oy) / scale };
+}
+const DT = 1/120, MAX_STEPS = 8;
+let acc = 0, last = performance.now(), paused = false;
+function frame(now){
+  let ft = (now - last) / 1000; last = now;
+  if (ft > 0.25) ft = 0.25;                 // 切后台/长卡顿钳制
+  if (!paused){
+    acc += ft;
+    let n = 0;
+    while (acc >= DT && n < MAX_STEPS) { step(DT); acc -= DT; n++; }
+    if (n === MAX_STEPS) acc = 0;
+  }
+  render(acc / DT);
+  requestAnimationFrame(frame);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden){ paused = true; acc = 0; }
+  else { paused = false; last = performance.now(); }
+});
+function step(){ /* 本作无持续物理：笔迹在 pointerup 时一次性结算 */ }
+
+/* ---- 会话状态 ---- */
+const chipsEl = document.getElementById('chips');
+const dbgEl = document.getElementById('dbg');
+const debugMode = /(?:\?|&)debug=1(?:&|$)/.test(location.search);
+if (debugMode) dbgEl.style.display = 'block';
+const SK = 'g4.oneStroke.v1';
+try { sessionStorage.removeItem(SK); } catch(e){}   // 刷新即清空
+const strokes = [];
+let lastFeatures = null;
+let drawing = false, raw = [];
+
+/* ---- 采样处理：去重 → 弧长重采样 → 速度平滑 ---- */
+function dedupe(src){
+  const out = [];
+  for (let i=0;i<src.length;i++){
+    const p = src[i];
+    if (!isFinite(p.x) || !isFinite(p.y) || !isFinite(p.t)) continue;
+    if (!out.length || p.t - out[out.length-1].t >= TUNE.dedupeMs) out.push({x:p.x,y:p.y,t:p.t});
+  }
+  return out;
+}
+function resampleByArc(pts, step){
+  if (!pts.length) return [];
+  const cum = [0];
+  for (let i=1;i<pts.length;i++) cum.push(cum[i-1]+Math.hypot(pts[i].x-pts[i-1].x, pts[i].y-pts[i-1].y));
+  const total = cum[cum.length-1];
+  const last = pts[pts.length-1];
+  if (total < 1e-6) return [{x:pts[0].x,y:pts[0].y,t:pts[0].t,arc:0},{x:last.x,y:last.y,t:last.t,arc:0}];
+  const n = Math.max(1, Math.floor(total/step));
+  const out = [{x:pts[0].x,y:pts[0].y,t:pts[0].t,arc:0}];
+  let seg = 1;
+  for (let k=1;k<=n;k++){
+    const target = k*step;
+    if (target >= total - 1e-9){ out.push({x:last.x,y:last.y,t:last.t,arc:total}); continue; }
+    while (seg < cum.length-1 && cum[seg] < target) seg++;
+    const s0=cum[seg-1], s1=cum[seg];
+    const a = s1>s0 ? clamp((target-s0)/(s1-s0),0,1) : 0;
+    out.push({
+      x: pts[seg-1].x+(pts[seg].x-pts[seg-1].x)*a,
+      y: pts[seg-1].y+(pts[seg].y-pts[seg-1].y)*a,
+      t: pts[seg-1].t+(pts[seg].t-pts[seg-1].t)*a,
+      arc: target
+    });
+  }
+  return out;
+}
+function smoothSpeeds(rs){
+  const n = rs.length, v = new Array(n).fill(0);
+  for (let i=1;i<n;i++){
+    const dt=(rs[i].t-rs[i-1].t)/1000;
+    // 用弧长差而非欧氏弦长：跨拐角时弦长 < 2px 会伪造速度波动
+    v[i]=dt>1e-6?Math.max(0,rs[i].arc-rs[i-1].arc)/dt:0;
+  }
+  if (n>1) v[0]=v[1];
+  const sm = new Array(n);
+  for (let i=0;i<n;i++) sm[i]=(v[Math.max(0,i-1)]+v[i]+v[Math.min(n-1,i+1)])/3;
+  return sm;
+}
+
+/* ---- 四特征 + 辅助量 ---- */
+function computeFeatures(src){
+  const pts = dedupe(src);
+  if (!pts.length) return null;
+  const rs = resampleByArc(pts, TUNE.resampleStep);
+  const speed = smoothSpeeds(rs);
+  const n = rs.length;
+  const dur = Math.max((rs[n-1].t-rs[0].t)/1000, 1e-4);
+
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,pathLen=0;
+  for (let i=0;i<pts.length;i++){
+    const p=pts[i];
+    if(p.x<minX)minX=p.x; if(p.x>maxX)maxX=p.x;
+    if(p.y<minY)minY=p.y; if(p.y>maxY)maxY=p.y;
+    if(i>0) pathLen+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y);
+  }
+  const D = Math.max(Math.hypot(maxX-minX,maxY-minY), Math.min(WORLD.w,WORLD.h)*TUNE.minDScale);
+
+  const vAvg = clamp(pathLen/dur/D,0,TUNE.vAvgMax)/TUNE.vAvgMax;
+  const acc = [];
+  for (let i=1;i<n;i++){
+    const dt=(rs[i].t-rs[i-1].t)/1000;
+    if (dt>1e-6) acc.push((speed[i]-speed[i-1])/dt);
+  }
+  const vVol = clamp(std(acc)/D,0,TUNE.vVolMax)/TUNE.vVolMax;
+
+  const lim = TUNE.turnDeg*Math.PI/180;
+  let turns = 0;
+  for (let i=2;i<n;i++){
+    const ax=rs[i-1].x-rs[i-2].x, ay=rs[i-1].y-rs[i-2].y;
+    const bx=rs[i].x-rs[i-1].x, by=rs[i].y-rs[i-1].y;
+    const la=Math.hypot(ax,ay), lb=Math.hypot(bx,by);
+    if (la<1e-6||lb<1e-6) continue;
+    if (Math.acos(clamp((ax*bx+ay*by)/(la*lb),-1,1))>lim) turns++;
+  }
+  const jitter = clamp(turns/dur,0,TUNE.jitterMax)/TUNE.jitterMax;
+
+  let maxAll=0,maxEarly=0; const t0=rs[0].t;
+  for (let i=0;i<n;i++){
+    if (speed[i]>maxAll) maxAll=speed[i];
+    if (rs[i].t-t0<=TUNE.earlyMs && speed[i]>maxEarly) maxEarly=speed[i];
+  }
+  const decisive = maxAll>1e-6?clamp(maxEarly/maxAll,0,1):0;
+
+  const len = pathLen/D;
+  const tailStart = Math.floor(n*(1-TUNE.tailFrac));
+  let tl=0,tdt=0;
+  for (let i=tailStart+1;i<n;i++){
+    tl+=Math.max(0,rs[i].arc-rs[i-1].arc);
+    tdt+=(rs[i].t-rs[i-1].t)/1000;
+  }
+  const tailSpeed = tdt>1e-6?tl/tdt:0;
+  const avgSpeed = pathLen/dur;
+  const tail = avgSpeed>1e-6?clamp(tailSpeed/avgSpeed,0,4):0;
+
+  return {vAvg,vVol,jitter,decisive,dur,len,tail,rs,speed,pts,D,bbox:{minX,minY,maxX,maxY}};
+}
+function classify(f){
+  const hits = RULES.map(r=>!!r(f));
+  const idx = hits.indexOf(true);
+  if (idx>=0) return {label:LABELS[idx],rule:idx+1,hits};
+  const vec=[f.vAvg,f.vVol,f.jitter,f.decisive,clamp(f.dur/5,0,1),clamp(f.len/3,0,1),clamp(f.tail/4,0,1)];
+  let best=0,bd=Infinity;
+  for (let i=0;i<PROTOS.length;i++){
+    let d=0; for(let k=0;k<7;k++){const q=vec[k]-PROTOS[i][k];d+=q*q}
+    if(d<bd){bd=d;best=i}
+  }
+  return {label:LABELS[best],rule:0,hits};
+}
+
+/* ---- 生成式笔触：同一组特征驱动形态与颜色 ---- */
+function buildShape(f, strokeIndex){
+  const rs=f.rs, speed=f.speed, n=rs.length;
+  const hue=lerp(TUNE.hueSlow,TUNE.hueFast,f.vAvg);
+  const sat=40+40*f.jitter, light=45+20*decisiveLight(f);
+  const color='hsl('+hue.toFixed(0)+','+sat.toFixed(0)+'%,'+light.toFixed(0)+'%)';
+  if (n<2) return {color,subs:[],dot:rs[0]};
+  const sv=speed.slice().sort((a,b)=>a-b);
+  const p95=sv[Math.min(sv.length-1,Math.floor(sv.length*0.95))]||1;
+  const rnd=mulberry32(strokeIndex+1);
+  const head=Math.max(1,Math.floor(n*TUNE.featherFrac));
+  const widths=new Array(n);
+  for (let i=0;i<n;i++){
+    const q=clamp(speed[i]/p95,0,1);
+    let w=TUNE.wMax*(1-0.65*q)*(1+TUNE.pressNoise*Math.sin(0.02*i+strokeIndex));
+    if (i<head) w*=smoothstep(i/head);
+    if (i>n-1-head) w*=smoothstep((n-1-i)/head);
+    widths[i]=Math.max(0.05,w);
+  }
+  const gap=new Uint8Array(n-1);
+  const fast=[];
+  for (let k=0;k<n-1;k++) if (speed[k]>TUNE.fastFrac*p95) fast.push(k);
+  if (fast.length){
+    const pieces=TUNE.flyPiecesMin+Math.floor(rnd()*(TUNE.flyPiecesMax-TUNE.flyPiecesMin+1));
+    for (let k=0;k<pieces;k++){
+      const at=fast[Math.floor(rnd()*fast.length)];
+      const px=lerp(TUNE.flyPxMin,TUNE.flyPxMax,rnd());
+      const segs=Math.max(1,Math.round(px/TUNE.resampleStep));
+      for (let s=0;s<segs&&at+s<n-1;s++) gap[at+s]=1;
+    }
+  }
+  const subs=[]; let run=[0];
+  for (let k=0;k<n-1;k++){
+    if (gap[k]){ if(run.length>=2)subs.push(run); run=[k+1]; }
+    else run.push(k+1);
+  }
+  if (run.length>=2) subs.push(run);
+  return {color,subs,widths,p95};
+}
+function decisiveLight(f){ return f.decisive }
+
+function drawStroke(s){
+  const sh=s.shape;
+  ctx.fillStyle=sh.color;
+  if (!sh.subs.length){
+    if(sh.dot){ctx.beginPath();ctx.arc(sh.dot.x,sh.dot.y,TUNE.wMax*0.55,0,Math.PI*2);ctx.fill()}
+  } else {
+    const rs=s.f.rs,n=rs.length,ws=sh.widths;
+    for (const run of sh.subs){
+      ctx.beginPath();
+      for (let k=0;k<run.length;k++){
+        const idx=run[k],p=rs[idx];
+        const a=rs[Math.max(0,idx-1)],b=rs[Math.min(n-1,idx+1)];
+        let tx=b.x-a.x,ty=b.y-a.y;const tl=Math.hypot(tx,ty)||1;tx/=tl;ty/=tl;
+        const lx=p.x-ty*ws[idx],ly=p.y+tx*ws[idx];
+        if(k===0)ctx.moveTo(lx,ly);else ctx.lineTo(lx,ly);
+      }
+      for (let k=run.length-1;k>=0;k--){
+        const idx=run[k],p=rs[idx];
+        const a=rs[Math.max(0,idx-1)],b=rs[Math.min(n-1,idx+1)];
+        let tx=b.x-a.x,ty=b.y-a.y;const tl=Math.hypot(tx,ty)||1;tx/=tl;ty/=tl;
+        ctx.lineTo(p.x+ty*ws[idx],p.y-tx*ws[idx]);
+      }
+      ctx.closePath();ctx.lineJoin='round';ctx.fill();
+    }
+  }
+  const bb=s.f.bbox;
+  const cx=(bb.minX+bb.maxX)/2;
+  let ty=bb.maxY+TUNE.labelSize+14;
+  if (ty>WORLD.h-14) ty=bb.minY-TUNE.labelSize-14;
+  const alpha=clamp((performance.now()-s.createdAt)/TUNE.fadeMs,0,1);
+  ctx.globalAlpha=alpha*0.92;
+  ctx.fillStyle=sh.color;
+  ctx.font='600 '+TUNE.labelSize+'px '+FONT;
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(s.label,cx,ty);
+  ctx.globalAlpha=1;
+}
+
+function render(){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.fillStyle='#0b0d12';
+  ctx.fillRect(0,0,cv.width/DPR,cv.height/DPR);
+  ctx.setTransform(DPR*scale,0,0,DPR*scale,DPR*ox,DPR*oy);
+  for (let i=0;i<strokes.length;i++) drawStroke(strokes[i]);
+}
+
+/* ---- 完成一笔：结算 → 打标签 → 生成图形 → 记录轨迹 ---- */
+function finalizeStroke(src){
+  const f=computeFeatures(src);
+  if (!f) return null;
+  const c=classify(f);
+  f.label=c.label; f.rule=c.rule; f.hits=c.hits;
+  const idx=strokes.length;
+  const shape=buildShape(f,idx);
+  strokes.push({f,shape,label:c.label,rule:c.rule,createdAt:performance.now()});
+  lastFeatures=f;
+  addChip(c.label);
+  updateDebug();
+  return {label:c.label,rule:c.rule,features:pub(f)};
+}
+function pub(f){
+  return {vAvg:f.vAvg,vVol:f.vVol,jitter:f.jitter,decisive:f.decisive,dur:f.dur,len:f.len,tail:f.tail};
+}
+function addChip(label){
+  const el=document.createElement('div');el.className='chip';el.textContent=label;
+  chipsEl.appendChild(el);chipsEl.scrollLeft=chipsEl.scrollWidth;
+  let list=[];try{list=JSON.parse(sessionStorage.getItem(SK)||'[]')}catch(e){}
+  if(!Array.isArray(list))list=[];
+  list.push(label);
+  try{sessionStorage.setItem(SK,JSON.stringify(list))}catch(e){}
+}
+function updateDebug(){
+  if (!debugMode) return;
+  if (!lastFeatures){dbgEl.textContent='等待笔迹…';return}
+  const f=lastFeatures;
+  const marks=RULES.map((_,i)=>(i+1)+(f.hits[i]?'✓':'✗')).join(' ');
+  dbgEl.textContent=
+    'vAvg '+f.vAvg.toFixed(3)+'  vVol '+f.vVol.toFixed(3)+'  jitter '+f.jitter.toFixed(3)+'  decisive '+f.decisive.toFixed(3)+'\n'+
+    'dur '+f.dur.toFixed(3)+'s  len '+f.len.toFixed(3)+'  tail '+f.tail.toFixed(3)+'\n'+
+    '命中 #'+(f.rule||'兜底')+'  '+f.label+'\n规则 '+marks;
+}
+
+/* ---- 指针输入 ---- */
+cv.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  drawing=true;
+  const p=toWorld(e);
+  raw=[{x:p.x,y:p.y,t:performance.now()}];
+  if (cv.setPointerCapture) try{cv.setPointerCapture(e.pointerId)}catch(err){}
+});
+cv.addEventListener('pointermove',e=>{
+  e.preventDefault();
+  if(!drawing)return;
+  const p=toWorld(e);
+  raw.push({x:p.x,y:p.y,t:performance.now()});
+});
+function endStroke(e){
+  if(!drawing)return;
+  drawing=false;
+  finalizeStroke(raw);
+  raw=[];
+}
+addEventListener('pointerup',endStroke);
+addEventListener('pointercancel',endStroke);
+
+/* ---- 验收钩子 ---- */
+window.__DBG={
+  ready:true,
+  snapshot(){
+    return {
+      strokeCount:strokes.length,
+      labels:strokes.map(s=>s.label),
+      last:lastFeatures?Object.assign(pub(lastFeatures),{label:lastFeatures.label,rule:lastFeatures.rule,hits:lastFeatures.hits.slice()}):null
+    };
+  },
+  strokeCount(){return strokes.length},
+  clear(){
+    strokes.length=0;lastFeatures=null;raw=[];drawing=false;
+    chipsEl.textContent='';
+    try{sessionStorage.removeItem(SK)}catch(e){}
+    updateDebug();
+  },
+  injectStroke(points){
+    if(!Array.isArray(points)||!points.length)return null;
+    return finalizeStroke(points.map(p=>({x:p.x,y:p.y,t:p.t})));
+  },
+  lastLabel(){return strokes.length?strokes[strokes.length-1].label:null}
+};
+
+resize();
+updateDebug();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
