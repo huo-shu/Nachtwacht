@@ -25,7 +25,7 @@ const HASH = `(() => {
 
 const INPUT = {
   'g1-line.html': `__DBG.setHolding(true)`,
-  'g2-one-cell.html': `__DBG.teleport(__DBG.snapshot().player?.x || 120, __DBG.snapshot().player?.y || 400)`,
+  'g2-one-cell.html': `__DBG.setInput({right:true})`,
   'g3-which-side.html': `__DBG.forceSwitch()`,
   'g4-one-stroke.html': `__DBG.injectStroke([{x:80,y:200,t:1000},{x:120,y:240,t:1030},{x:200,y:180,t:1080}])`,
   'g5-step-on-beat.html': `__DBG.start()`,
