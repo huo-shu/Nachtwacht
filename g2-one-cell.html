@@ -68,28 +68,28 @@
   "solids":[[0,400,440,80],[610,400,190,80]],
   "boxes":[[500,360,40,40]],
   "pedals":[],
-  "goal":{"type":"goal","x":660,"y":384,"0":660,"1":384,"2":80,"3":40},
+  "goal":[660,384,80,40],
   "hint":"你刚才踩的那一下，才是关键"},
 
  {"id":2,"spawn":[120,400],
   "solids":[[0,400,400,80],[430,280,60,200],[600,320,240,80]],
   "boxes":[[280,320,40,40]],
   "pedals":[],
-  "goal":{"type":"goal","x":660,"y":304,"0":660,"1":304,"2":80,"3":40},
+  "goal":[660,304,80,40],
   "hint":"站得高，才够得着"},
 
  {"id":3,"spawn":[120,400],
   "solids":[[0,400,280,80],[280,380,40,100],[320,360,40,120],[360,340,40,140],[640,280,240,80]],
   "boxes":[],
   "pedals":[[500,260,40,40]],
-  "goal":{"type":"goal","x":680,"y":264,"0":680,"1":264,"2":80,"3":40},
+  "goal":[660,264,80,40],
   "hint":"踏板只认第一次"},
 
  {"id":4,"spawn":[120,400],
   "solids":[[0,400,320,80],[680,280,200,80]],
   "boxes":[],
   "pedals":[[400,320,40,40],[520,240,40,40]],
-  "goal":{"type":"goal","x":700,"y":264,"0":700,"1":264,"2":80,"3":40},
+  "goal":[700,264,80,40],
   "hint":"两块板，各用一次"}
 ]
 </script>
@@ -174,7 +174,7 @@ function loadLevel(n){
   input.left = input.right = input.jump = false; jumpEdge = false;
   respawn();
   lvText.textContent = '第 ' + (li + 1) + ' 关';
-  hintEl.textContent = lv.hint || '';
+  hintEl.textContent = ''; // 顿悟提示只在通关后揭晓，开局不剧透
   hideOver();
 }
 function respawn(){
@@ -299,6 +299,7 @@ ovP.onclick = () => { if (overPrimary) overPrimary(); };
 function win(){
   if (won) return;
   won = true;
+  hintEl.textContent = lv.hint || '';
   if (li + 1 < LEVELS.length){
     showOver('过去了', lv.hint || '', '下一关', () => loadLevel(li + 1), '重玩本关', () => loadLevel(li));
   } else {

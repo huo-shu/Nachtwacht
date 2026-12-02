@@ -57,10 +57,15 @@ try {
       await b.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       const y1 = await b.eval('scrollY');
       log(y0 === y1, `A4 ${t}`, `scrollY ${y0} -> ${y1}`);
+      // 触摸测试会按住画布导致 G1 结束；先复位再截图，保证证据是游戏态
+      await b.eval('if (window.__DBG && __DBG.reset) __DBG.reset()');
+      await new Promise(r => setTimeout(r, 80));
       await b.screenshot(`docs/shots/${t.replace('.html','')}-mobile.png`);
       await b.send('Emulation.clearDeviceMetricsOverride');
     }
 
+    await b.eval('if (window.__DBG && __DBG.reset) __DBG.reset()');
+    await new Promise(r => setTimeout(r, 80));
     await b.screenshot(`docs/shots/${t.replace('.html','')}.png`);
   }
 } finally {

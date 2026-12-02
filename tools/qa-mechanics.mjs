@@ -58,11 +58,13 @@ try {
     await b.eval('__DBG.forceSwitch()');
     const after = await b.eval('JSON.stringify(__DBG.snapshot())');
     log(before !== after, 'G3 强制换边改变状态');
+    // 注意：TTL 只在活跃侧推进，必须把事件投到当前活跃侧
+    const active = await b.eval('__DBG.snapshot().active');
     const b0 = await b.eval('__DBG.snapshot().sides.map(s=>s.backlog)');
-    await b.eval('__DBG.spawn(0, 0.01)');
+    await b.eval(`__DBG.spawn(${active}, 0.01)`);
     await sleep(200);
     const b1 = await b.eval('__DBG.snapshot().sides.map(s=>s.backlog)');
-    log(JSON.stringify(b0) !== JSON.stringify(b1), 'G3 事件超时转积压', `${b0} -> ${b1}`);
+    log(JSON.stringify(b0) !== JSON.stringify(b1), 'G3 事件超时转积压', `active=${active} ${b0} -> ${b1}`);
   });
 
   await run('g4-one-stroke.html', async () => {
@@ -85,23 +87,30 @@ try {
   });
 
   await run('g5-step-on-beat.html', async () => {
-    log(typeof await b.eval('typeof __DBG.judgeAt') === 'function', 'G5 暴露 judgeAt');
-    const s0 = await b.eval('JSON.stringify(__DBG.snapshot())');
-    await b.eval('__DBG.judgeAt(0)');
-    const s1 = await b.eval('JSON.stringify(__DBG.snapshot())');
-    log(s0 !== s1, 'G5 注入判定改变状态');
+    log(await b.eval('typeof __DBG.judgeAt') === 'function', 'G5 暴露 judgeAt');
+    await b.eval('__DBG.start()');
+    await sleep(60);
+    const p0 = await b.eval('__DBG.snapshot().perfect + __DBG.snapshot().good + __DBG.snapshot().missTaps');
+    const r0 = await b.eval('__DBG.judgeAt(0, "green")');
+    const p1 = await b.eval('__DBG.snapshot().perfect + __DBG.snapshot().good + __DBG.snapshot().missTaps');
+    log(r0 === 'PERFECT' && p1 === p0 + 1, 'G5 dt=0 判定 PERFECT', `返回=${r0} 计数 ${p0}->${p1}`);
+    const r1 = await b.eval('__DBG.judgeAt(0.12, "green")');
+    const r2 = await b.eval('__DBG.judgeAt(0.3, "green")');
+    log(r1 === 'GOOD' && r2 === null, 'G5 ±180ms 窗口边界', `0.12=${r1} 0.3=${r2}`);
     await b.screenshot('docs/shots/g5-play.png');
   });
 
   await run('g6-favor.html', async () => {
     await b.eval('__DBG.resetAll && __DBG.resetAll()');
+    await b.eval('__DBG.startRound && __DBG.startRound()');
     await b.eval('__DBG.choose && __DBG.choose("help")');
-    const s0 = await b.eval('JSON.stringify(__DBG.snapshot())');
-    await b.reload?.();
+    await sleep(80);
+    // 只比对持久化字段；fps/steps/current.left 等运行时字段必然变化
+    const s0 = await b.eval('JSON.stringify({people:__DBG.snapshot().people, round:__DBG.snapshot().round, log:__DBG.snapshot().log})');
     await b.goto('file:///' + path.join(root, 'g6-favor.html').replace(/\\/g, '/'));
     await sleep(200);
-    const s1 = await b.eval('JSON.stringify(__DBG.snapshot())');
-    log(s0 === s1, 'G6 刷新后状态保留', s0 === s1 ? '一致' : `${s0.slice(0,80)} -> ${s1.slice(0,80)}`);
+    const s1 = await b.eval('JSON.stringify({people:__DBG.snapshot().people, round:__DBG.snapshot().round, log:__DBG.snapshot().log})');
+    log(s0 === s1, 'G6 刷新后状态保留', s0 === s1 ? '一致' : `${s0.slice(0,100)} -> ${s1.slice(0,100)}`);
     await b.screenshot('docs/shots/g6-ledger.png');
   });
 } finally { await b.close(); }
