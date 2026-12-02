@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>看哪边</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#0b0d12;
+    touch-action:none;-webkit-tap-highlight-color:transparent;
+    user-select:none;-webkit-user-select:none;
+    font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;color:#e8edf5}
+  #cv{display:block;width:100%;height:100%;touch-action:none}
+  #hud{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;
+    padding:10px 16px 0;font-size:13px;letter-spacing:.4px;pointer-events:none;
+    text-shadow:0 1px 3px rgba(0,0,0,.8)}
+  #hud .num{font-variant-numeric:tabular-nums;font-weight:600}
+  #hud .left{color:#ffb02e}#hud .right{color:#4aa8ff}
+  .hidden{display:none!important}
+  #end{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:20px;background:rgba(11,13,18,.88)}
+  #end .main{font-size:66px;font-weight:700;color:#ff3b4e;line-height:1;font-variant-numeric:tabular-nums}
+  #end .main small{font-size:22px;color:#ff8b96;font-weight:500}
+  #end .sub{font-size:14px;color:#aab3c5;text-align:center;line-height:1.8;font-variant-numeric:tabular-nums}
+  .btn{min-height:44px;padding:0 30px;border-radius:10px;border:1px solid rgba(255,255,255,.2);
+    background:rgba(255,255,255,.08);color:#e8edf5;font-size:16px;font-family:inherit;
+    display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
+  #btnAgain{background:#ff3b4e;border-color:#ff3b4e;color:#fff;font-weight:600}
+  #dbg{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.74);
+    border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:8px 10px;
+    font:12px/1.6 "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+    color:#8fe3c4;white-space:pre;pointer-events:none;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="hud">
+  <div class="left">第 <span class="num" id="hWave">1</span> 波</div>
+  <div>换边 <span class="num" id="hSwitch">4.0</span>s</div>
+  <div class="right">左 <span class="num" id="hL">0</span> · 右 <span class="num" id="hR">0</span></div>
+</div>
+
+<div id="end" class="hidden">
+  <div class="main"><span id="eWave">1</span><small> 波</small></div>
+  <div class="sub">顾此失彼 · 左 <span id="eL">0</span> / 右 <span id="eR">0</span></div>
+  <button class="btn" id="btnAgain">再来一局</button>
+  <a class="btn" href="./index.html">返回入口</a>
+</div>
+
+<div id="dbg" class="hidden"></div>
+
+<script>
+(function(){
+'use strict';
+
+/* ================= 全部可调参数（单一真源） ================= */
+const TUNE = {
+  world:{ w:400, h:700 },
+  split:200,
+  swing:{ first:4.0, step:0.3, min:2.0 },        // 换边间隔：4.0 起，每波 -0.3，下限 2.0
+  spawn:{ min:0.6, max:1.0 },                    // 仅活跃侧的事件生成间隔
+  ttl:2.0,                                       // LIVE token 存活秒数
+  backlogMax:8,                                  // 任一侧积压到 8 即结束
+  residueOnSwitch:4,                             // 切回时从积压取出的残留上限
+  token:{ radius:18, hit:34, top:150, bottom:555, margin:14, minGap:54 },
+  pulse:{ period:0.8, lo:1.0, hi:1.12 },         // 残留脉冲 1.0↔1.12 / 0.8s
+  shake:0.06,                                    // 冻结半屏误触抖动 60ms
+  dt:1/120, maxSteps:8
+};
+const DEBUG = /[?&]debug=1/.test(location.search);
+
+/* ================= 运行时骨架（逐字复用 CONVENTIONS 第2节） ================= */
+const WORLD = TUNE.world;
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d', { alpha:false });
+let scale = 1, ox = 0, oy = 0;
+function resize(){
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const cw = innerWidth, ch = innerHeight;
+  cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+  cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
+  scale = Math.min(cw / WORLD.w, ch / WORLD.h);
+  ox = (cw - WORLD.w * scale) / 2; oy = (ch - WORLD.h * scale) / 2;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 120));
+
+function toWorld(e){
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left - ox) / scale, y: (e.clientY - r.top - oy) / scale };
+}
+
+const DT = TUNE.dt, MAX_STEPS = TUNE.maxSteps;
+let acc = 0, last = performance.now();
+let fps = 60, lastSteps = 0;
+
+/* ================= 状态 ================= */
+let sides, activeSide, wave, switchInterval, switchTimer, t, over, nextId;
+let shake = 0, paused = false;
+const FONT = '"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
+
+const hudWave = document.getElementById('hWave'), hudSwitch = document.getElementById('hSwitch');
+const hudL = document.getElementById('hL'), hudR = document.getElementById('hR');
+const endEl = document.getElementById('end');
+const eWave = document.getElementById('eWave'), eL = document.getElementById('eL'), eR = document.getElementById('eR');
+const dbgEl = document.getElementById('dbg');
+if (DEBUG) dbgEl.classList.remove('hidden');
+
+function rand(a,b){ return a + Math.random()*(b-a); }
+function clamp(x,a,b){ return Math.max(a,Math.min(b,x)); }
+
+function makeToken(sideIdx, state, ttl){
+  const s = sides[sideIdx], r = TUNE.token.radius;
+  let x = 0, y = 0, tries = 0;
+  const lo = sideIdx===0 ? r+TUNE.token.margin : TUNE.split+r+TUNE.token.margin;
+  const hi = sideIdx===0 ? TUNE.split-r-TUNE.token.margin : WORLD.w-r-TUNE.token.margin;
+  do{
+    x = rand(lo, hi);
+    y = rand(TUNE.token.top, TUNE.token.bottom);
+    tries++;
+  } while (tries<12 && s.tokens.some(o=>{
+    const dx=o.x-x, dy=o.y-y;
+    return dx*dx+dy*dy < TUNE.token.minGap*TUNE.token.minGap;
+  }));
+  const tok = { id:nextId++, side:sideIdx, kind:'tap', state:state, ttl:ttl, x:x, y:y, born:t };
+  s.tokens.push(tok);
+  return tok;
+}
+function spawnLive(sideIdx, ttl){
+  return makeToken(sideIdx, 'LIVE', ttl==null ? TUNE.ttl : Math.max(0, ttl));
+}
+
+function initGame(){
+  sides = [
+    { side:0, active:true,  backlog:0, tokens:[], spawnTimer:0 },
+    { side:1, active:false, backlog:0, tokens:[], spawnTimer:0 }
+  ];
+  activeSide = 0; wave = 1;
+  switchInterval = TUNE.swing.first; switchTimer = switchInterval;
+  t = 0; over = false; nextId = 1; shake = 0; acc = 0; last = performance.now();
+  sides[0].spawnTimer = rand(TUNE.spawn.min, TUNE.spawn.max);
+  spawnLive(0);                                   // 首屏就有事做
+  endEl.classList.add('hidden');
+  updateHud();
+}
+
+function checkEnd(){
+  if (over) return;
+  if (sides[0].backlog >= TUNE.backlogMax || sides[1].backlog >= TUNE.backlogMax){
+    over = true;
+    eWave.textContent = wave;
+    eL.textContent = sides[0].backlog;
+    eR.textContent = sides[1].backlog;
+    endEl.classList.remove('hidden');
+  }
+}
+
+function doSwitch(){
+  if (over) return;
+  const old = activeSide;
+  const so = sides[old];
+  so.backlog += so.tokens.length;                 // RESIDUE 与 LIVE 全部转积压
+  so.tokens.length = 0;
+  so.active = false;
+  so.spawnTimer = rand(TUNE.spawn.min, TUNE.spawn.max);
+
+  const nw = 1 - old;
+  const sn = sides[nw];
+  const n = Math.min(sn.backlog, TUNE.residueOnSwitch);
+  sn.backlog -= n;
+  for (let i=0;i<n;i++) makeToken(nw, 'RESIDUE', 0);   // 残留无 TTL
+  spawnLive(nw);                                  // 切过来立刻有 LIVE
+  sn.active = true;
+  sn.spawnTimer = rand(TUNE.spawn.min, TUNE.spawn.max);
+
+  activeSide = nw;
+  wave++;
+  switchInterval = Math.max(TUNE.swing.min, switchInterval - TUNE.swing.step);
+  switchTimer = switchInterval;
+  checkEnd();
+  updateHud();
+}
+
+function updateHud(){
+  hudWave.textContent = wave;
+  hudSwitch.textContent = switchTimer.toFixed(1);
+  hudL.textContent = sides[0].backlog;
+  hudR.textContent = sides[1].backlog;
+}
+
+function step(dt){
+  if (over) return;
+  t += dt;
+  if (shake > 0) shake = Math.max(0, shake - dt);
+
+  /* 关键：只有活跃侧的 LIVE token 推进 TTL；冻结侧完全不动 */
+  const s = sides[activeSide];
+  for (let i=s.tokens.length-1;i>=0;i--){
+    const tk = s.tokens[i];
+    if (tk.state === 'LIVE'){
+      tk.ttl -= dt;
+      if (tk.ttl <= 0){ s.tokens.splice(i,1); s.backlog++; }
+    }
+  }
+  s.spawnTimer -= dt;
+  if (s.spawnTimer <= 0){
+    spawnLive(activeSide);
+    s.spawnTimer = rand(TUNE.spawn.min, TUNE.spawn.max);
+  }
+
+  switchTimer -= dt;
+  if (switchTimer <= 0) doSwitch();
+  checkEnd();
+}
+
+/* ================= 输入 ================= */
+let press = null;
+cv.addEventListener('pointerdown', e=>{
+  if (over) return;
+  e.preventDefault();
+  press = { x:e.clientX, y:e.clientY };
+});
+window.addEventListener('pointerup', e=>{
+  if (!press) return;
+  const p = press; press = null;
+  if (over) return;
+  const w = toWorld({ clientX:p.x, clientY:p.y });
+  if (w.x<0 || w.x>WORLD.w || w.y<0 || w.y>WORLD.h) return;
+  handleTap(w);
+});
+window.addEventListener('pointercancel', ()=>{ press = null; });
+cv.addEventListener('touchstart', e=>e.preventDefault(), {passive:false});
+cv.addEventListener('touchmove',  e=>e.preventDefault(), {passive:false});
+
+function handleTap(w){
+  const idx = w.x < TUNE.split ? 0 : 1;
+  if (idx !== activeSide){ shake = TUNE.shake; return; }  // 冻结半屏：无惩罚，仅抖动
+  const s = sides[idx];
+  let best = null, bd = TUNE.token.hit*TUNE.token.hit;
+  for (const tk of s.tokens){
+    const dx = tk.x-w.x, dy = tk.y-w.y, d = dx*dx+dy*dy;
+    if (d < bd){ bd = d; best = tk; }
+  }
+  if (!best) return;
+  const i = s.tokens.indexOf(best);
+  if (i>=0) s.tokens.splice(i,1);
+  if (best.state === 'RESIDUE') s.backlog = Math.max(0, s.backlog-1);  // 清残留可翻盘
+}
+
+document.addEventListener('visibilitychange', ()=>{
+  if (document.hidden){ paused = true; acc = 0; }
+  else { paused = false; last = performance.now(); }
+});
+
+/* ================= 渲染 ================= */
+function drawToken(tk, accent, isActive){
+  const p = tk.state === 'RESIDUE'
+    ? TUNE.pulse.lo + (TUNE.pulse.hi-TUNE.pulse.lo)*0.5*(1+Math.sin(2*Math.PI*t/TUNE.pulse.period))
+    : 1;
+  const r = TUNE.token.radius * p;
+  ctx.save();
+  ctx.translate(tk.x, tk.y);
+  if (tk.state === 'RESIDUE'){
+    ctx.beginPath();
+    if (tk.side===0) ctx.arc(0,0,r,0,Math.PI*2);
+    else ctx.rect(-r,-r,2*r,2*r);
+    ctx.fillStyle = 'rgba(255,59,78,0.13)'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = '#ff3b4e'; ctx.stroke();
+    ctx.fillStyle = '#ff3b4e';
+    ctx.beginPath(); ctx.arc(0,0,3.5,0,Math.PI*2); ctx.fill();
+  } else {
+    ctx.beginPath();
+    if (tk.side===0) ctx.arc(0,0,r,0,Math.PI*2);
+    else { const q=r*0.92; ctx.rect(-q,-q,2*q,2*q); }
+    ctx.fillStyle = accent; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
+    const ratio = clamp(tk.ttl / TUNE.ttl, 0, 1);
+    ctx.beginPath();
+    ctx.arc(0,0,r+7,-Math.PI/2, -Math.PI/2 + Math.PI*2*ratio);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = isActive ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.35)';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBacklog(s, accent){
+  const cells = TUNE.backlogMax, cw = 18, gap = 4;
+  const total = cells*cw + (cells-1)*gap;
+  const x0 = (TUNE.split-total)/2, y0 = WORLD.h-62;
+  for (let i=0;i<cells;i++){
+    const filled = i < s.backlog;
+    const danger = s.backlog >= 6;
+    ctx.beginPath();
+    const x = x0 + i*(cw+gap);
+    if (ctx.roundRect) ctx.roundRect(x, y0, cw, 12, 3);
+    else ctx.rect(x, y0, cw, 12);
+    ctx.fillStyle = filled ? (danger ? '#ff3b4e' : accent) : 'rgba(255,255,255,0.10)';
+    ctx.fill();
+    if (filled && danger){ ctx.lineWidth=1; ctx.strokeStyle='rgba(255,255,255,.5)'; ctx.stroke(); }
+  }
+  ctx.font = '11px ' + FONT;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = s.backlog>=6 ? '#ff6b78' : 'rgba(232,237,245,0.55)';
+  ctx.fillText('积压 ' + s.backlog + '/' + TUNE.backlogMax, TUNE.split/2, y0-8);
+}
+
+function drawHalf(idx){
+  const x0 = idx===0 ? 0 : TUNE.split;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0,0,TUNE.split,WORLD.h); ctx.clip();
+  ctx.translate(x0,0);
+  if (idx !== activeSide && shake > 0){
+    const k = shake / TUNE.shake;
+    ctx.translate(Math.sin(k*Math.PI*8)*3*k, 0);
+  }
+  const accent = idx===0 ? '#ffb02e' : '#4aa8ff';
+  ctx.fillStyle = idx===0 ? 'rgba(255,176,46,0.09)' : 'rgba(74,168,255,0.09)';
+  ctx.fillRect(0,0,TUNE.split,WORLD.h);
+  if (idx === activeSide){
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';      // 活跃侧提亮 6%
+    ctx.fillRect(0,0,TUNE.split,WORLD.h);
+  } else {
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';            // 冻结侧 18% 黑蒙版
+    ctx.fillRect(0,0,TUNE.split,WORLD.h);
+  }
+  const s = sides[idx];
+  for (const tk of s.tokens) drawToken(tk, accent, idx===activeSide);
+  drawBacklog(s, accent);
+  ctx.restore();
+}
+
+function render(alpha){
+  ctx.fillStyle = '#0b0d12';
+  ctx.fillRect(0,0,WORLD.w,WORLD.h);
+  drawHalf(0);
+  drawHalf(1);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fillRect(TUNE.split-1, 0, 2, WORLD.h);
+
+  // 顶部换边进度条：颜色 = 当前活跃侧
+  const remain = clamp(switchTimer/switchInterval, 0, 1);
+  ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(0,0,WORLD.w,4);
+  ctx.fillStyle = activeSide===0 ? '#ffb02e' : '#4aa8ff';
+  ctx.fillRect(activeSide===0 ? 0 : WORLD.w*(1-remain), 0, WORLD.w*remain, 4);
+
+  if (DEBUG){
+    const l=sides[0], r=sides[1];
+    const live = s=>s.tokens.filter(t=>t.state==='LIVE').length;
+    const res  = s=>s.tokens.filter(t=>t.state==='RESIDUE').length;
+    dbgEl.textContent =
+      'active=' + (activeSide===0?'左(暖/圆)':'右(冷/方)') + '  wave=' + wave + '\n' +
+      'interval=' + switchInterval.toFixed(2) + '  switchIn=' + switchTimer.toFixed(2) + '\n' +
+      't=' + t.toFixed(2) + '  fps=' + fps.toFixed(0) + '  steps=' + lastSteps + '\n' +
+      'left : b=' + l.backlog + ' live=' + live(l) + ' res=' + res(l) + '\n' +
+      'right: b=' + r.backlog + ' live=' + live(r) + ' res=' + res(r) + '\n' +
+      'over=' + over;
+  }
+}
+
+function frame(now){
+  let ft = (now - last) / 1000; last = now;
+  if (ft > 0.25) ft = 0.25;
+  if (ft > 0) fps = fps*0.9 + (1/ft)*0.1;
+  if (!paused && !over){
+    acc += ft;
+    let n = 0;
+    while (acc >= DT && n < MAX_STEPS) { step(DT); acc -= DT; n++; }
+    if (n === MAX_STEPS) acc = 0;
+    lastSteps = n;
+    updateHud();
+  } else { acc = 0; lastSteps = 0; }
+  render(acc / DT);
+  requestAnimationFrame(frame);
+}
+
+/* ================= 调试钩子 ================= */
+function dbgSide(s){
+  return {
+    side: s.side,
+    active: s.active,
+    backlog: s.backlog,
+    tokens: s.tokens.map(tk=>({
+      id:tk.id, side:tk.side, kind:tk.kind, state:tk.state,
+      ttl:tk.ttl, x:tk.x, y:tk.y
+    }))
+  };
+}
+window.__DBG = {
+  ready: true,
+  snapshot(){
+    return {
+      active: activeSide,
+      sides: [ dbgSide(sides[0]), dbgSide(sides[1]) ],
+      switchInterval: switchInterval,
+      switchTimer: switchTimer,
+      wave: wave,
+      t: t,
+      over: over,
+      fps: Math.round(fps),
+      steps: lastSteps
+    };
+  },
+  reset(){ initGame(); },
+  forceSwitch(){ doSwitch(); },
+  spawn(side, ttl){
+    const idx = (side==='right'||side===1) ? 1 : 0;
+    if (!sides) initGame();
+    return spawnLive(idx, ttl).id;
+  }
+};
+
+document.getElementById('btnAgain').addEventListener('click', initGame);
+initGame();
+resize();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
