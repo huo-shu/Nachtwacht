@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>就差一格</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:100%;height:100%;overflow:hidden;background:#0b0d12}
+  body{touch-action:none;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;
+       font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;color:#e8eef7}
+  #cv{display:block;touch-action:none;background:#0b0d12}
+  #ui{position:fixed;inset:0;pointer-events:none}
+  #hud{position:absolute;left:14px;top:12px;display:flex;gap:12px;align-items:center;
+       font-size:14px;letter-spacing:.5px;text-shadow:0 1px 3px #000}
+  #hud .lv{color:#ffb02e;font-weight:700}
+  #hud .at{color:#8fa3bd}
+  #hint{position:absolute;left:14px;right:14px;top:38px;font-size:13px;color:#7f8fa6;
+        text-shadow:0 1px 3px #000;line-height:1.4}
+  #legend{position:absolute;right:14px;top:12px;font-size:12px;color:#5e6c80}
+  #dbg{position:absolute;left:14px;bottom:96px;font:12px/1.5 ui-monospace,Consolas,monospace;
+       color:#38d39f;white-space:pre;background:rgba(0,0,0,.45);padding:6px 8px;border-radius:4px;display:none}
+  #touch{position:absolute;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:14px}
+  #touch button{pointer-events:auto;width:84px;height:64px;border-radius:14px;border:1px solid #35506e;
+       background:rgba(22,32,46,.72);color:#dbe7f5;font-size:18px;font-weight:700;touch-action:none}
+  #touch button:active{background:rgba(74,168,255,.35);border-color:#4aa8ff}
+  #touch .jump{width:104px;color:#38d39f;border-color:#2b7d63}
+  #over{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+        background:rgba(6,9,14,.78);pointer-events:auto}
+  #over .card{width:min(88vw,420px);padding:24px 20px;border-radius:16px;background:#111827;
+       border:1px solid #2b3c55;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+  #over .big{font-size:26px;font-weight:800;color:#38d39f;margin-bottom:8px}
+  #over .sub{font-size:14px;color:#9fb0c6;margin-bottom:20px}
+  #over .row{display:flex;gap:10px;justify-content:center}
+  #over button{pointer-events:auto;padding:12px 18px;min-height:48px;border-radius:10px;border:0;
+       font-size:15px;font-weight:700;cursor:pointer}
+  #over .primary{background:#38d39f;color:#062018}
+  #over .ghost{background:#1d2a3c;color:#b7c8dd;border:1px solid #35506e}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="ui">
+  <div id="hud"><span class="lv" id="lvText">第 1 关</span><span class="at" id="atText">失败 0 次</span></div>
+  <div id="legend">← → 移动 · 空格 跳 · R 重开</div>
+  <div id="hint"></div>
+  <div id="dbg"></div>
+  <div id="touch">
+    <button id="btnL" aria-label="左">◀</button>
+    <button id="btnR" aria-label="右">▶</button>
+    <button id="btnJ" class="jump" aria-label="跳">跳</button>
+  </div>
+  <div id="over">
+    <div class="card">
+      <div class="big" id="ovBig"></div>
+      <div class="sub" id="ovSub"></div>
+      <div class="row">
+        <button class="primary" id="ovP"></button>
+        <button class="ghost" id="ovS"></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script id="levels" type="application/json">
+[
+ {"id":1,"spawn":[120,400],
+  "solids":[[0,400,440,80],[610,400,190,80]],
+  "boxes":[[500,360,40,40]],
+  "pedals":[],
+  "goal":{"type":"goal","x":660,"y":384,"0":660,"1":384,"2":80,"3":40},
+  "hint":"你刚才踩的那一下，才是关键"},
+
+ {"id":2,"spawn":[120,400],
+  "solids":[[0,400,400,80],[430,280,60,200],[600,320,240,80]],
+  "boxes":[[280,320,40,40]],
+  "pedals":[],
+  "goal":{"type":"goal","x":660,"y":304,"0":660,"1":304,"2":80,"3":40},
+  "hint":"站得高，才够得着"},
+
+ {"id":3,"spawn":[120,400],
+  "solids":[[0,400,280,80],[280,380,40,100],[320,360,40,120],[360,340,40,140],[640,280,240,80]],
+  "boxes":[],
+  "pedals":[[500,260,40,40]],
+  "goal":{"type":"goal","x":680,"y":264,"0":680,"1":264,"2":80,"3":40},
+  "hint":"踏板只认第一次"},
+
+ {"id":4,"spawn":[120,400],
+  "solids":[[0,400,320,80],[680,280,200,80]],
+  "boxes":[],
+  "pedals":[[400,320,40,40],[520,240,40,40]],
+  "goal":{"type":"goal","x":700,"y":264,"0":700,"1":264,"2":80,"3":40},
+  "hint":"两块板，各用一次"}
+]
+</script>
+
+<script>
+(function(){
+'use strict';
+
+// ---- 可调参数（单一 TUNE）----
+const TUNE = {
+  deathDelay: 0.4,      // 掉出下界后重生等待
+  deathY: 560,          // 视为死亡的底部 y
+  bg: '#0b0d12',
+  solid: '#1b2536',
+  solidTop: '#2f4562',
+  box: '#ffb02e',
+  pedalOn: '#38d39f',
+  pedalOff: '#223a33',
+  goal: '#38d39f',
+  player: '#4aa8ff',
+  font: '600 16px "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif'
+};
+
+// 物理常量：验证器按此正则抽取，必须原样存在，禁止改动
+const PHYS = { VX:256, VY0:-560, G:1792, DT:1/120, PW:24, PH:24 };
+
+const WORLD = { w:880, h:480 };
+const HW = PHYS.PW / 2;
+const DT = PHYS.DT, MAX_STEPS = 8;
+
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d', { alpha:false });
+let scale = 1, ox = 0, oy = 0;
+function resize(){
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const cw = innerWidth, ch = innerHeight;
+  cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+  cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
+  scale = Math.min(cw / WORLD.w, ch / WORLD.h);
+  ox = (cw - WORLD.w * scale) / 2; oy = (ch - WORLD.h * scale) / 2;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize);
+addEventListener('orientationchange', () => setTimeout(resize, 120));
+resize();
+
+// ---- 关卡数据（单一真源）----
+const LEVELS = JSON.parse(document.getElementById('levels').textContent);
+
+// ---- 运行状态 ----
+let li = 0, lv, solids = [], boxes = [], pedals = [], goal = null;
+let px = 0, py = 0, vx = 0, vy = 0, onGround = false, standSurf = null, jumpFrom = null;
+let attempts = 0, deathTimer = -1, won = false, totalAttempts = 0;
+let prevBottom = 0;
+const input = { left:false, right:false, jump:false };
+let jumpEdge = false;
+
+const dbgEl = document.getElementById('dbg');
+const DEBUG = /(?:\?|&)debug=1(?:&|$)/.test(location.search);
+if (DEBUG) dbgEl.style.display = 'block';
+
+const lvText = document.getElementById('lvText');
+const atText = document.getElementById('atText');
+const hintEl = document.getElementById('hint');
+
+function buildSurfaces(){
+  solids = (lv.solids || []).map(a => ({ type:'solid', x:a[0], y:a[1], w:a[2], h:a[3] }));
+  boxes  = (lv.boxes  || []).map(a => ({ type:'box',   x:a[0], y:a[1], w:a[2], h:a[3] }));
+  pedals = (lv.pedals || []).map(a => ({ type:'pedal', x:a[0], y:a[1], w:a[2], h:a[3], used:false }));
+  goal   = { type:'goal', x:lv.goal[0], y:lv.goal[1], w:lv.goal[2], h:lv.goal[3] };
+}
+function activeSurfaces(){
+  const a = solids.concat(boxes);
+  for (const p of pedals) if (!p.used) a.push(p);
+  a.push(goal);
+  return a;
+}
+function loadLevel(n){
+  li = Math.max(0, Math.min(LEVELS.length - 1, n));
+  lv = LEVELS[li];
+  buildSurfaces();
+  attempts = 0; deathTimer = -1; won = false;
+  input.left = input.right = input.jump = false; jumpEdge = false;
+  respawn();
+  lvText.textContent = '第 ' + (li + 1) + ' 关';
+  hintEl.textContent = lv.hint || '';
+  hideOver();
+}
+function respawn(){
+  px = lv.spawn[0]; py = lv.spawn[1];
+  vx = 0; vy = 0;
+  onGround = true; standSurf = null; jumpFrom = null;
+  deathTimer = -1;
+  // 死亡重生也复位一次性踏板，避免进入无解死局
+  for (const p of pedals) p.used = false;
+  atText.textContent = '失败 ' + attempts + ' 次';
+}
+function restart(){ attempts = 0; loadLevel(li); }
+
+// ---- 输入 ----
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (k === 'ArrowLeft' || k === 'a' || k === 'A') { input.left = true; e.preventDefault(); }
+  else if (k === 'ArrowRight' || k === 'd' || k === 'D') { input.right = true; e.preventDefault(); }
+  else if (k === ' ' || k === 'ArrowUp' || k === 'w' || k === 'W') {
+    if (!e.repeat) jumpEdge = true;
+    e.preventDefault();
+  }
+  else if (k === 'r' || k === 'R') { restart(); e.preventDefault(); }
+});
+addEventListener('keyup', e => {
+  const k = e.key;
+  if (k === 'ArrowLeft' || k === 'a' || k === 'A') input.left = false;
+  else if (k === 'ArrowRight' || k === 'd' || k === 'D') input.right = false;
+  else if (k === ' ' || k === 'ArrowUp' || k === 'w' || k === 'W') input.jump = false;
+});
+function bindHold(id, key){
+  const el = document.getElementById(id);
+  el.addEventListener('pointerdown', e => { e.preventDefault(); input[key] = true; if (key === 'jump') jumpEdge = true; });
+  el.addEventListener('pointerup', e => { e.preventDefault(); input[key] = false; });
+  el.addEventListener('pointercancel', e => { input[key] = false; });
+}
+bindHold('btnL', 'left'); bindHold('btnR', 'right'); bindHold('btnJ', 'jump');
+addEventListener('pointerup', () => { input.left = input.right = input.jump = false; });
+addEventListener('pointercancel', () => { input.left = input.right = input.jump = false; });
+addEventListener('touchstart', e => e.preventDefault(), { passive:false });
+addEventListener('touchmove', e => e.preventDefault(), { passive:false });
+
+// ---- 物理步（与验证器 simulate 同语义）----
+function step(dt){
+  if (won) return;
+  if (deathTimer >= 0){
+    deathTimer -= dt;
+    if (deathTimer <= 0){ attempts++; totalAttempts++; respawn(); }
+    return;
+  }
+
+  // 走出一次性踏板后，踏板即刻失效
+  if (onGround && standSurf && standSurf.type === 'pedal' &&
+      (px + HW <= standSurf.x || px - HW >= standSurf.x + standSurf.w)){
+    standSurf.used = true; standSurf = null; onGround = false;
+  }
+
+  // 移动输入只在地面生效；起跳瞬间锁定 vx
+  if (onGround){
+    const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    vx = dir * PHYS.VX;
+    if (jumpEdge){
+      if (standSurf && standSurf.type === 'pedal') standSurf.used = true;
+      vy = PHYS.VY0;
+      onGround = false;
+      jumpFrom = standSurf;
+      standSurf = null;
+    }
+  }
+  jumpEdge = false; // 无跳跃缓冲：空中按下直接丢弃
+
+  prevBottom = py;
+  const beforeX = px;
+  px += vx * dt;
+  vy += PHYS.G * dt;
+  py += vy * dt;
+  const bottom = py, top = py - PHYS.PH;
+
+  // 上升期侧面阻挡（与验证器一致）
+  if (vy <= 0){
+    for (const s of activeSurfaces()){
+      if (s === jumpFrom || s === standSurf) continue;
+      if (top >= s.y + s.h || bottom <= s.y) continue;
+      if (vx > 0 && beforeX + HW <= s.x && px + HW > s.x){ px = s.x - HW; vx = 0; }
+      else if (vx < 0 && beforeX - HW >= s.x + s.w && px - HW < s.x + s.w){ px = s.x + s.w + HW; vx = 0; }
+    }
+  }
+
+  // 下落期扫掠落地
+  if (vy >= 0){
+    let landed = null;
+    for (const s of activeSurfaces()){
+      if (prevBottom > s.y + 0.5 || bottom < s.y - 0.5) continue;
+      if (px + HW <= s.x || px - HW >= s.x + s.w) continue;
+      if (!landed || s.y < landed.y) landed = s;
+    }
+    if (landed){
+      py = landed.y; vy = 0; onGround = true; standSurf = landed; jumpFrom = null;
+      if (landed.type === 'goal') win();
+    }
+  }
+
+  if (onGround && goal && Math.abs(py - goal.y) < 2 &&
+      px + HW > goal.x && px - HW < goal.x + goal.w) win();
+
+  if (py > TUNE.deathY && deathTimer < 0) deathTimer = TUNE.deathDelay;
+}
+// ---- 结束页 ----
+const over = document.getElementById('over');
+const ovBig = document.getElementById('ovBig'), ovSub = document.getElementById('ovSub');
+const ovP = document.getElementById('ovP'), ovS = document.getElementById('ovS');
+let overPrimary = null;
+function showOver(big, sub, pLabel, pFn, sLabel, sFn){
+  ovBig.textContent = big; ovSub.textContent = sub;
+  ovP.textContent = pLabel; ovS.textContent = sLabel;
+  overPrimary = pFn;
+  ovS.onclick = sFn;
+  over.style.display = 'flex';
+}
+function hideOver(){ over.style.display = 'none'; }
+ovP.onclick = () => { if (overPrimary) overPrimary(); };
+function win(){
+  if (won) return;
+  won = true;
+  if (li + 1 < LEVELS.length){
+    showOver('过去了', lv.hint || '', '下一关', () => loadLevel(li + 1), '重玩本关', () => loadLevel(li));
+  } else {
+    showOver('全通关', '累计失败 ' + totalAttempts + ' 次', '再来一局',
+      () => { totalAttempts = 0; loadLevel(0); }, '返回入口', () => { location.href = 'index.html'; });
+  }
+}
+
+// ---- 渲染 ----
+function drawRect(r, fill, stroke){
+  ctx.fillStyle = fill; ctx.fillRect(r.x, r.y, r.w, r.h);
+  if (stroke){ ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.strokeRect(r.x+1, r.y+1, r.w-2, r.h-2); }
+}
+function render(){
+  ctx.setTransform(cv.width / innerWidth, 0, 0, cv.height / innerHeight, 0, 0);
+  ctx.fillStyle = TUNE.bg;
+  ctx.fillRect(0, 0, innerWidth, innerHeight);
+  ctx.setTransform(cv.width / innerWidth, 0, 0, cv.height / innerHeight, ox * (cv.width/innerWidth), oy * (cv.height/innerHeight));
+  ctx.save();
+  ctx.scale(scale, scale);
+
+  // 背景网格
+  ctx.strokeStyle = 'rgba(255,255,255,.035)'; ctx.lineWidth = 1;
+  for (let x = 0; x <= WORLD.w; x += 40){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,WORLD.h); ctx.stroke(); }
+  for (let y = 0; y <= WORLD.h; y += 40){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(WORLD.w,y); ctx.stroke(); }
+
+  for (const s of solids){
+    drawRect(s, TUNE.solid);
+    ctx.fillStyle = TUNE.solidTop; ctx.fillRect(s.x, s.y, s.w, 3);
+  }
+  for (const b of boxes) drawRect(b, 'rgba(255,176,46,.20)', TUNE.box);
+  for (const p of pedals){
+    drawRect(p, p.used ? TUNE.pedalOff : 'rgba(56,211,159,.22)', p.used ? '#2c4a41' : TUNE.pedalOn);
+    if (!p.used){ ctx.fillStyle = TUNE.pedalOn; ctx.fillRect(p.x, p.y, p.w, 3); }
+  }
+  // 目标
+  ctx.save();
+  ctx.shadowColor = TUNE.goal; ctx.shadowBlur = 16;
+  drawRect(goal, 'rgba(56,211,159,.18)', TUNE.goal);
+  ctx.restore();
+  ctx.font = TUNE.font; ctx.fillStyle = TUNE.goal; ctx.textAlign = 'center';
+  ctx.fillText('终点', goal.x + goal.w/2, goal.y - 8);
+
+  // 玩家
+  ctx.save();
+  ctx.shadowColor = TUNE.player; ctx.shadowBlur = 12;
+  ctx.fillStyle = TUNE.player; ctx.fillRect(px - HW, py - PHYS.PH, PHYS.PW, PHYS.PH);
+  ctx.restore();
+  ctx.fillStyle = '#0b0d12';
+  ctx.fillRect(px - 6, py - 16, 4, 4); ctx.fillRect(px + 2, py - 16, 4, 4);
+
+  ctx.restore();
+
+  if (DEBUG){
+    dbgEl.textContent =
+      'level=' + (li+1) + ' attempts=' + attempts + '\n' +
+      'x=' + px.toFixed(1) + ' y=' + py.toFixed(1) + '\n' +
+      'vx=' + vx.toFixed(1) + ' vy=' + vy.toFixed(1) + '\n' +
+      'onGround=' + onGround + ' won=' + won + '\n' +
+      'pedals=' + pedals.map(p => p.used?'X':'O').join('');
+  }
+}
+
+// ---- 主循环 ----
+let acc = 0, last = performance.now(), paused = false;
+function frame(now){
+  let ft = (now - last) / 1000; last = now;
+  if (paused){ requestAnimationFrame(frame); return; }
+  if (ft > 0.25) ft = 0.25;
+  acc += ft;
+  let n = 0;
+  while (acc >= DT && n < MAX_STEPS){ step(DT); acc -= DT; n++; }
+  if (n === MAX_STEPS) acc = 0;
+  render();
+  requestAnimationFrame(frame);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden){ paused = true; acc = 0; }
+  else { paused = false; last = performance.now(); }
+});
+
+// ---- 验收钩子 ----
+window.__DBG = {
+  ready: true,
+  snapshot(){
+    return { level: li+1, x:px, y:py, vx:vx, vy:vy, onGround:onGround,
+             attempts:attempts, won:won, deathTimer:deathTimer,
+             pedals:pedals.map(p => ({ x:p.x, y:p.y, used:p.used })) };
+  },
+  reset(){ restart(); },
+  loadLevel(n){ loadLevel((n|0) - 1); },
+  teleport(x,y){ px=x; py=y; vx=0; vy=0; onGround=false; standSurf=null; jumpFrom=null; },
+  setInput(o){
+    if ('left'  in o) input.left  = !!o.left;
+    if ('right' in o) input.right = !!o.right;
+    if ('jump'  in o){
+      const j = !!o.jump;
+      if (j && !input.jump) jumpEdge = true;
+      input.jump = j;
+    }
+  }
+};
+
+loadLevel(0);
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
