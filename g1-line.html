@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>别碰那条线</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#0b0d12;
+    touch-action:none;-webkit-tap-highlight-color:transparent;
+    user-select:none;-webkit-user-select:none;
+    font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;color:#e8edf5}
+  #cv{display:block;width:100%;height:100%;touch-action:none}
+  #hud{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;
+    padding:14px 18px;font-size:14px;letter-spacing:.4px;pointer-events:none}
+  #hud .num{font-variant-numeric:tabular-nums;font-weight:600}
+  #hud .near{color:#ffb02e}
+  .hidden{display:none}
+  #end{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:20px;background:rgba(11,13,18,.88)}
+  #end .main{font-size:66px;font-weight:700;color:#ff3b4e;line-height:1;font-variant-numeric:tabular-nums}
+  #end .main small{font-size:22px;color:#ff8b96;font-weight:500}
+  #end .sub{font-size:15px;color:#aab3c5;text-align:center;line-height:1.8;font-variant-numeric:tabular-nums}
+  .btn{min-height:44px;padding:0 30px;border-radius:10px;border:1px solid rgba(255,255,255,.2);
+    background:rgba(255,255,255,.08);color:#e8edf5;font-size:16px;font-family:inherit;
+    display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
+  #btnAgain{background:#ff3b4e;border-color:#ff3b4e;color:#fff;font-weight:600}
+  #dbg{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.74);
+    border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:8px 10px;
+    font:12px/1.6 "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+    color:#8fe3c4;white-space:pre;pointer-events:none;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="hud">
+  <div>存活 <span class="num" id="hT">0.0</span> 秒</div>
+  <div class="near">贴近 <span class="num" id="hN">0.0</span> 秒</div>
+</div>
+
+<div id="end" class="hidden">
+  <div class="main"><span id="eT">0.0</span><small> 秒</small></div>
+  <div class="sub">其中贴近 <span id="eN">0.0</span> 秒 · 最近距线 <span id="eG">0</span> u</div>
+  <button class="btn" id="btnAgain">再来一局</button>
+  <a class="btn" href="./index.html">返回入口</a>
+</div>
+
+<div id="dbg" class="hidden"></div>
+
+<script>
+(function(){
+'use strict';
+
+/* ================= 全部可调参数（单一真源） ================= */
+const TUNE = {
+  world:{ w:400, h:700 },
+  block:{ B:22, x:200, homeY:200 },          // 方块：宽22，x固定200，home中心y=200（下沿211）
+  hold:{ a:2600, c:14 },                     // 按住：v+=(a-c*v)*dt → 终端速度 a/c≈185.7 u/s
+  spring:{ K:8, damp:0.96 },                 // 松开：v+=(-K*(y-home)-C*v)*dt, C=-60*ln(0.96)=2.4493
+  // 理论：ω_n=√8≈2.83，ζ=C/(2ω_n)≈0.433（仍欠阻尼）。
+  // 松手时方块已被推离 home 约 u0，相对松手点的继续下移 Δ=-u0+√(u0²+v0²/K)≈20–23u，
+  // 故必须在距线 ≥26u 处松手；按住致死仍为 0.53s（按住相位不含 K，不受影响）。
+  line:{
+    baseY:300,
+    driftAmp:26, driftPeriod:38,
+    surgeBase:30, surgeGain:55, surgeTau:40, surgePeriod:9,
+    A0:6, A1:40, ATau:45,                    // A(t): 6 → 46
+    f0:0.45, f1:0.90, fTau:60,               // f(t): 0.45 → 1.35 Hz
+    wave2:0.45, wave2Freq:2.37, wave2Phase:1.7,
+    kx:0.011, kx2:-0.023,                    // 沿 x 传播 = 蠕动
+    noiseRatio:0.25, noiseTau:0.8, noiseHz:30
+  },
+  collide:{ samples:9, gapKill:3 },          // 9点采样取最小；gap<3 即死
+  score:{ nearGap:70 },                      // gap<=70 累加“贴近秒数”
+  render:{ lineStep:4, glowExpand:12, glowAlpha:0.08,
+           coreWidth:2, dangerBand:60, trailLen:12, trailEvery:2 },
+  dt:1/120, maxSteps:8
+};
+const C = -60 * Math.log(TUNE.spring.damp);   // ≈2.4486，帧率无关阻尼
+const DEBUG = /[?&]debug=1/.test(location.search);
+
+/* ================= 运行时骨架（逐字复用 CONVENTIONS 第2节） ================= */
+const WORLD = TUNE.world;
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d', { alpha:false });
+let scale = 1, ox = 0, oy = 0, viewW = 0, viewH = 0;
+function resize(){
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const cw = innerWidth, ch = innerHeight;
+  viewW = cw; viewH = ch;
+  cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+  cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
+  scale = Math.min(cw / WORLD.w, ch / WORLD.h);
+  ox = (cw - WORLD.w * scale) / 2; oy = (ch - WORLD.h * scale) / 2;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 120));
+
+function toWorld(e){
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left - ox) / scale, y: (e.clientY - r.top - oy) / scale };
+}
+
+/* ================= 状态 ================= */
+let t = 0, y = TUNE.block.homeY, v = 0;
+let gap = 0, minGap = 0, nearTime = 0;
+let holding = false, dead = false, paused = false;
+let hintAlpha = 1, hintFading = false;       // 首屏极淡提示，首次 press 后 0.5s 淡出
+let trail = [], trailTick = 0;
+let noiseVal = 0, noiseTarget = 0, noiseTimer = 0;
+let acc = 0, last = performance.now();
+let fps = 60, lastSteps = 0;
+
+const L = TUNE.line, B = TUNE.block.B;
+const hT = document.getElementById('hT'), hN = document.getElementById('hN');
+const endEl = document.getElementById('end');
+const eT = document.getElementById('eT'), eN = document.getElementById('eN'), eG = document.getElementById('eG');
+const dbgEl = document.getElementById('dbg');
+if (DEBUG) dbgEl.classList.remove('hidden');
+
+/* ================= 警戒线数学 ================= */
+function Aof(t){ return L.A0 + L.A1 * (1 - Math.exp(-t / L.ATau)); }
+function fof(t){ return L.f0 + L.f1 * (1 - Math.exp(-t / L.fTau)); }
+function surge(t){
+  const S = L.surgeBase + L.surgeGain * (1 - Math.exp(-t / L.surgeTau));
+  const s = Math.max(0, Math.sin(2 * Math.PI * t / L.surgePeriod));
+  return -S * s * s * s;
+}
+function lineY(x, t, A, f){
+  const drift = L.driftAmp * Math.sin(2 * Math.PI * t / L.driftPeriod) + surge(t);
+  const w1 = A * Math.sin(2 * Math.PI * f * t + L.kx * x);
+  const w2 = L.wave2 * A * Math.sin(2 * Math.PI * L.wave2Freq * f * t + L.kx2 * x + L.wave2Phase);
+  return L.baseY + drift + w1 + w2 + noiseVal;
+}
+function minLineY(t, A, f){
+  let m = Infinity;
+  const x0 = TUNE.block.x - B / 2;
+  const n = TUNE.collide.samples;
+  for (let i = 0; i < n; i++){
+    const x = x0 + B * (i / (n - 1));
+    const val = lineY(x, t, A, f);
+    if (val < m) m = val;
+  }
+  return m;
+}
+function stepNoise(dt, A){
+  noiseTimer += dt;
+  const interval = 1 / L.noiseHz;
+  while (noiseTimer >= interval){
+    noiseTimer -= interval;
+    noiseTarget = (Math.random() * 2 - 1) * L.noiseRatio * A;
+  }
+  const alpha = 1 - Math.exp(-dt / L.noiseTau);
+  noiseVal += (noiseTarget - noiseVal) * alpha;
+}
+
+/* ================= 固定步长物理 ================= */
+function step(dt){
+  if (dead) return;                          // 结束后冻结逻辑
+  if (hintFading && hintAlpha > 0) hintAlpha = Math.max(0, hintAlpha - dt * 2);  // 0.5s 淡出
+  t += dt;
+  const A = Aof(t), f = fof(t);
+  stepNoise(dt, A);
+
+  if (holding) v += (TUNE.hold.a - TUNE.hold.c * v) * dt;   // 按住：加速逼近终端速度
+  else         v += (-TUNE.spring.K * (y - TUNE.block.homeY) - C * v) * dt; // 松开：欠阻尼弹簧回弹
+
+  y += v * dt;
+
+  trailTick++;
+  if (trailTick % TUNE.render.trailEvery === 0){
+    trail.push(y);
+    if (trail.length > TUNE.render.trailLen) trail.shift();
+  }
+
+  gap = minLineY(t, A, f) - (y + B / 2);
+  if (gap < minGap) minGap = gap;
+  if (gap <= TUNE.score.nearGap) nearTime += dt;
+  if (gap < TUNE.collide.gapKill) die();
+}
+
+function frame(now){
+  let ft = (now - last) / 1000; last = now;
+  if (ft > 0.25) ft = 0.25;
+  if (ft > 0) fps = fps * 0.9 + (1 / ft) * 0.1;
+  if (paused){ acc = 0; render(0); requestAnimationFrame(frame); return; }
+  acc += ft;
+  let n = 0;
+  while (acc >= TUNE.dt && n < TUNE.maxSteps) { step(TUNE.dt); acc -= TUNE.dt; n++; }
+  if (n === TUNE.maxSteps) acc = 0;
+  lastSteps = n;
+  render(acc / TUNE.dt);
+  requestAnimationFrame(frame);
+}
+
+/* ================= 渲染 ================= */
+function rr(x, yy, w, h, r){
+  ctx.beginPath();
+  ctx.moveTo(x + r, yy);
+  ctx.lineTo(x + w - r, yy); ctx.quadraticCurveTo(x + w, yy, x + w, yy + r);
+  ctx.lineTo(x + w, yy + h - r); ctx.quadraticCurveTo(x + w, yy + h, x + w - r, yy + h);
+  ctx.lineTo(x + r, yy + h); ctx.quadraticCurveTo(x, yy + h, x, yy + h - r);
+  ctx.lineTo(x, yy + r); ctx.quadraticCurveTo(x, yy, x + r, yy);
+  ctx.closePath();
+}
+
+function render(alpha){
+  ctx.fillStyle = '#0b0d12';
+  ctx.fillRect(0, 0, viewW, viewH);
+  ctx.save();
+  ctx.translate(ox, oy);
+  ctx.scale(scale, scale);
+  const W = WORLD.w;
+  const A = Aof(t), f = fof(t);
+
+  // home 参考线：让“弹簧要回到这里”可读
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = 1; ctx.setLineDash([4, 6]);
+  ctx.beginPath(); ctx.moveTo(0, TUNE.block.homeY); ctx.lineTo(W, TUNE.block.homeY); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 首屏极淡操作提示：按住后淡出，无弹窗、无长文案
+  if (hintAlpha > 0){
+    ctx.font = '14px "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(232,237,245,' + (0.32 * hintAlpha).toFixed(3) + ')';
+    ctx.fillText('按住靠近 · 松手会冲过头', W / 2, 140);
+  }
+
+  // 采样折线（间隔 4u）
+  const pts = [];
+  for (let x = 0; x <= W; x += TUNE.render.lineStep) pts.push([x, lineY(x, t, A, f)]);
+
+  // 线下方 60u 竖向渐变危险带
+  let avgY = 0;
+  for (let i = 0; i < pts.length; i++) avgY += pts[i][1];
+  avgY /= pts.length;
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(pts[i][0], pts[i][1] + TUNE.render.dangerBand);
+  ctx.closePath();
+  const band = ctx.createLinearGradient(0, avgY, 0, avgY + TUNE.render.dangerBand);
+  band.addColorStop(0, 'rgba(255,59,78,0.24)');
+  band.addColorStop(1, 'rgba(255,59,78,0)');
+  ctx.fillStyle = band; ctx.fill();
+
+  // 双层 glow + 2u 实线
+  function traceLine(){
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  }
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  traceLine();
+  ctx.strokeStyle = 'rgba(255,59,78,' + TUNE.render.glowAlpha + ')';
+  ctx.lineWidth = TUNE.render.glowExpand * 2; ctx.stroke();
+  traceLine();
+  ctx.strokeStyle = 'rgba(255,59,78,0.20)';
+  ctx.lineWidth = 8; ctx.stroke();
+  traceLine();
+  ctx.strokeStyle = '#ff3b4e';
+  ctx.lineWidth = TUNE.render.coreWidth; ctx.stroke();
+
+  // 方块后拖 12 帧轨迹（透明度递减，看见速度的唯一通道）
+  const bx = TUNE.block.x;
+  for (let i = 0; i < trail.length; i++){
+    const a = (i + 1) / trail.length;
+    ctx.fillStyle = 'rgba(232,237,245,' + (0.04 + 0.34 * a).toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.arc(bx, trail[i], B * 0.30 * (0.55 + 0.45 * a), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 方块：越贴近线越由绿转红
+  const prox = 1 - Math.min(1, Math.max(0, gap / TUNE.score.nearGap));
+  const cr = Math.round(56 + (255 - 56) * prox);
+  const cg = Math.round(211 + (59 - 211) * prox);
+  const cb = Math.round(159 + (78 - 159) * prox);
+  const col = 'rgb(' + cr + ',' + cg + ',' + cb + ')';
+  ctx.shadowColor = 'rgba(' + cr + ',' + cg + ',' + cb + ',0.65)';
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = col;
+  rr(bx - B / 2, y - B / 2, B, B, 4); ctx.fill();
+  ctx.shadowBlur = 0;
+
+  ctx.restore();
+
+  // HUD（DOM 覆盖层）
+  hT.textContent = t.toFixed(1);
+  hN.textContent = nearTime.toFixed(1);
+
+  if (DEBUG){
+    dbgEl.textContent =
+      '时间 ' + t.toFixed(2) + '  间距 ' + gap.toFixed(1) + '  速度 ' + v.toFixed(1) + '\n' +
+      '状态 ' + (dead ? '结束' : holding ? '按住' : '松手') +
+      '  帧率 ' + fps.toFixed(0) + '  步数 ' + lastSteps;
+  }
+}
+
+/* ================= 结束 / 重开 ================= */
+function showEnd(){
+  eT.textContent = t.toFixed(1);
+  eN.textContent = nearTime.toFixed(1);
+  eG.textContent = Math.max(0, minGap).toFixed(0);
+  endEl.classList.remove('hidden');
+}
+function die(){
+  if (dead) return;
+  dead = true; holding = false;
+  showEnd();
+}
+function reset(){
+  y = TUNE.block.homeY; v = 0; t = 0; nearTime = 0;
+  holding = false; dead = false; trail = []; trailTick = 0;
+  hintAlpha = 1; hintFading = false;
+  noiseVal = 0; noiseTarget = 0; noiseTimer = 0;
+  gap = minLineY(0, Aof(0), fof(0)) - (y + B / 2);
+  minGap = gap;
+  acc = 0;
+  endEl.classList.add('hidden');
+}
+
+/* ================= 输入 ================= */
+function press(){ if (!dead){ holding = true; hintFading = true; } }
+cv.addEventListener('pointerdown', function(e){ e.preventDefault(); press(); });
+cv.addEventListener('touchstart', function(e){ e.preventDefault(); press(); }, { passive:false });
+cv.addEventListener('touchmove', function(e){ e.preventDefault(); }, { passive:false });
+addEventListener('pointerup', function(){ holding = false; });
+addEventListener('pointercancel', function(){ holding = false; });
+addEventListener('touchend', function(){ holding = false; });       // 兜底：个别浏览器 touchstart 的 preventDefault 会抑制 pointerup
+addEventListener('touchcancel', function(){ holding = false; });
+addEventListener('keydown', function(e){ if (e.code === 'Space'){ e.preventDefault(); press(); } });
+addEventListener('keyup', function(e){ if (e.code === 'Space'){ holding = false; } });
+document.getElementById('btnAgain').addEventListener('click', reset);
+
+document.addEventListener('visibilitychange', function(){
+  if (document.hidden){ paused = true; acc = 0; }
+  else { paused = false; last = performance.now(); }
+});
+
+/* ================= 验收钩子 ================= */
+window.__DBG = {
+  ready: true,
+  snapshot: function(){ return { t:t, y:y, v:v, gap:gap, holding:holding, dead:dead, nearTime:nearTime, minGap:minGap }; },
+  reset: reset,
+  setHolding: function(b){ holding = !!b && !dead; },
+  kill: function(){ die(); }
+};
+
+resize();
+reset();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
