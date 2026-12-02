@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>六个小机制 · 作品入口</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{width:100%;height:100%;background:#0b0d12;color:#e8eaf0;
+  font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+  -webkit-user-select:none;user-select:none;touch-action:none;overflow:hidden}
+#wrap{height:100%;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:clamp(20px,5vw,56px) clamp(16px,5vw,64px) 48px}
+header{max-width:1080px;margin:0 auto 28px}
+h1{font-size:clamp(23px,4.2vw,34px);font-weight:650;letter-spacing:.02em}
+h1 span{color:#ff3b4e}
+.sub{margin-top:9px;font-size:13px;line-height:1.7;color:#8c92a4}
+.grid{max-width:1080px;margin:0 auto;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(290px,1fr))}
+a.card{display:block;position:relative;text-decoration:none;color:inherit;background:#141822;
+  border:1px solid #242a38;border-radius:16px;padding:18px 18px 16px;overflow:hidden;
+  transition:transform .16s ease,border-color .16s ease,background .16s ease}
+a.card:hover,a.card:focus-visible{transform:translateY(-3px);border-color:#3b4459;background:#181d2a;outline:none}
+a.card:active{transform:translateY(-1px)}
+.top{display:flex;align-items:flex-start;gap:13px}
+.num{font-size:11px;font-weight:700;letter-spacing:.1em;color:#6f778b;padding-top:3px;min-width:20px}
+.ttl{font-size:19px;font-weight:640;letter-spacing:.01em}
+.kind{display:inline-block;margin-top:6px;font-size:11px;padding:3px 8px;border-radius:20px;
+  background:#1e2432;color:#9aa3b8;border:1px solid #2b3242}
+.desc{margin-top:15px;font-size:13px;line-height:1.65;color:#a8aec0;min-height:42px}
+.art{height:46px;margin-top:14px;opacity:.9}
+.foot{margin-top:14px;padding-top:12px;border-top:1px solid #222837;display:flex;justify-content:space-between;
+  align-items:center;font-size:11px;color:#6f778b}
+.go{color:#c6ccda;font-size:12px}
+a.card::after{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent);opacity:.75}
+.c1{--accent:#ff3b4e}.c2{--accent:#38d39f}.c3{--accent:#4aa8ff}
+.c4{--accent:#b98cff}.c5{--accent:#ffb02e}.c6{--accent:#ff7aa8}
+footer{max-width:1080px;margin:26px auto 0;font-size:11px;color:#5c6375;line-height:1.8}
+kbd{display:inline-block;padding:1px 5px;border:1px solid #333b4d;border-radius:4px;
+  font-family:inherit;font-size:10px;color:#98a0b3;background:#151a24}
+@media(max-width:420px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="wrap">
+<header>
+  <h1>六个小机制<span>.</span></h1>
+  <div class="sub">每个都是一个 3 秒内开始、3 分钟内看懂的小东西。零依赖，离线可玩，手机直接开。</div>
+</header>
+
+<main class="grid">
+  <a class="card c1" href="./g1-line.html">
+    <div class="top"><div class="num">01</div><div><div class="ttl">别碰那条线</div><span class="kind">物理张力</span></div></div>
+    <div class="desc">按住靠近，松手会冲过头。你要学的不是"停"，而是"提前停"。</div>
+    <svg class="art" viewBox="0 0 260 46" fill="none"><path d="M0 28 C30 18 50 40 80 28 S130 16 160 30 S215 42 260 26" stroke="#ff3b4e" stroke-width="2"/><rect x="112" y="4" width="14" height="14" rx="3" fill="#e8eaf0" opacity=".85"/><path d="M119 21v9" stroke="#ff3b4e" stroke-width="1" stroke-dasharray="2 2"/></svg>
+    <div class="foot"><span>存活秒数 · 贴近秒数</span><span class="go">按 1 进入 →</span></div>
+  </a>
+
+  <a class="card c2" href="./g2-one-cell.html">
+    <div class="top"><div class="num">02</div><div><div class="ttl">就差一格</div><span class="kind">空间解谜</span></div></div>
+    <div class="desc">目标永远比一次跳跃远一点点。你以为不可能，直到踩上那个箱子。</div>
+    <svg class="art" viewBox="0 0 260 46" fill="none"><path d="M0 38h96" stroke="#38d39f" stroke-width="2"/><path d="M172 38h88" stroke="#38d39f" stroke-width="2"/><rect x="104" y="24" width="20" height="14" rx="2" fill="#38d39f" opacity=".45"/><path d="M118 22q24-20 48 0" stroke="#e8eaf0" stroke-width="1.4" stroke-dasharray="3 3" opacity=".7"/><circle cx="172" cy="24" r="3" fill="#e8eaf0"/></svg>
+    <div class="foot"><span>4 关 · 固定跳跃能力</span><span class="go">按 2 进入 →</span></div>
+  </a>
+
+  <a class="card c3" href="./g3-which-side.html">
+    <div class="top"><div class="num">03</div><div><div class="ttl">看哪边</div><span class="kind">注意力调度</span></div></div>
+    <div class="desc">只有一半是活的。离开的那半不会停，它只是等你回来一起算账。</div>
+    <svg class="art" viewBox="0 0 260 46" fill="none"><path d="M130 2v42" stroke="#3a4052" stroke-width="1" stroke-dasharray="3 3"/><circle cx="62" cy="22" r="9" stroke="#ffb02e" stroke-width="2"/><rect x="172" y="13" width="18" height="18" rx="2" stroke="#4aa8ff" stroke-width="2"/><circle cx="98" cy="30" r="5" stroke="#ff3b4e" stroke-width="1.5"/></svg>
+    <div class="foot"><span>强制换边 · 积压上限 8</span><span class="go">按 3 进入 →</span></div>
+  </a>
+
+  <a class="card c4" href="./g4-one-stroke.html">
+    <div class="top"><div class="num">04</div><div><div class="ttl">这一下，像什么</div><span class="kind">笔迹映射</span></div></div>
+    <div class="desc">随便画一笔。它看速度、抖动和收笔的果断程度，回你一个词和一张图。</div>
+    <svg class="art" viewBox="0 0 260 46" fill="none"><path d="M8 34 C44 6 70 40 106 20 S170 8 202 30 L232 14" stroke="#b98cff" stroke-width="7" stroke-linecap="round" opacity=".8"/><path d="M8 34 C44 6 70 40 106 20" stroke="#0b0d12" stroke-width="1.5" opacity=".5"/></svg>
+    <div class="foot"><span>不评判 · 只映射</span><span class="go">按 4 进入 →</span></div>
+  </a>
+
+  <a class="card c5" href="./g5-step-on-beat.html">
+    <div class="top"><div class="num">05</div><div><div class="ttl">刚好踩到</div><span class="kind">节奏克制</span></div></div>
+    <div class="desc">前 15 秒很简单。红点出现后你才会明白：这游戏考的是不按。</div>
+    <svg class="art" viewBox="0 0 260 46" fill="none"><path d="M0 23h260" stroke="#2b3242" stroke-width="1"/><circle cx="66" cy="23" r="7" fill="#38d39f"/><circle cx="134" cy="23" r="7" fill="#38d39f"/><path d="M196 13l10 10-10 10-10-10z" fill="#ff3b4e"/><path d="M192 19l8 8m0-8l-8 8" stroke="#0b0d12" stroke-width="1.5"/></svg>
+    <div class="foot"><span>默认静音 · 一键开启</span><span class="go">按 5 进入 →</span></div>
+  </a>
+
+  <a class="card c6" href="./g6-favor.html">
+    <div class="top"><div class="num">06</div><div><div class="ttl">人情余额</div><span class="kind">跨局记忆</span></div></div>
+    <div class="desc">帮一次，余额少一格。刷新页面它还在——有些人不会一直等你。</div>
+    <svg class="art" viewBox="0 0 260 46" fill="none"><g fill="#ff7aa8"><circle cx="20" cy="23" r="5"/><circle cx="38" cy="23" r="5"/><circle cx="56" cy="23" r="5" opacity=".25"/><circle cx="74" cy="23" r="5" opacity=".25"/><circle cx="92" cy="23" r="5" opacity=".25"/></g><path d="M120 23h130" stroke="#2b3242" stroke-width="1"/><circle cx="150" cy="23" r="5" fill="#ff3b4e"/></svg>
+    <div class="foot"><span>本地记忆 · 刷新不丢</span><span class="go">按 6 进入 →</span></div>
+  </a>
+</main>
+
+<footer>全部为单文件 HTML，双击即可运行 · 不联网、不登录、不上传任何数据 · 用 <kbd>1</kbd>–<kbd>6</kbd> 快速进入</footer>
+</div>
+<script>
+(function(){
+  var map = ['1','2','3','4','5','6'].map(function(n,i){
+    return [n, document.querySelectorAll('a.card')[i].getAttribute('href')];
+  });
+  addEventListener('keydown', function(e){
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    for (var i=0;i<map.length;i++) if (e.key === map[i][0]) { location.href = map[i][1]; return; }
+  });
+})();
+</script>
+</body>
+</html>
