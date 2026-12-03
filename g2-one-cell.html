@@ -718,7 +718,8 @@ window.__DBG={
     return { level:li+1,x:px,y:py,vx:vx,vy:vy,onGround:onGround,attempts:attempts,
       jumps:jumps,won:won,deathTimer:deathTimer,
       pedals:pedals.map(p=>({x:p.x,y:p.y,used:p.used})),
-      stars:stars.slice(),ghostUsed:ghostUsed,cam:{x:cam.x,y:cam.y,w:CAM.w,h:CAM.h} };
+      stars:stars.slice(),ghostUsed:ghostUsed,cam:{x:cam.x,y:cam.y,w:CAM.w,h:CAM.h},
+      pred:pred?{diff:pred.diff|0,fail:!!pred.fail,land:!!pred.land}:null };
   },
   reset(){ restart(); },
   loadLevel(n){ loadLevel((n|0)-1); },

@@ -587,7 +587,7 @@ function frame(now){
 /* ============ 调试钩子 ============ */
 function dbgSide(s){
   return {side:s.side,active:s.active,backlog:s.backlog,
-    kinds:s.kinds.slice(),peak:s.peak,
+    kinds:s.kinds.slice(),peak:s.peak,spawnTimer:s.spawnTimer,
     tokens:s.tokens.map(tk=>({id:tk.id,side:tk.side,kind:tk.kind,state:tk.state,
       ttl:tk.ttl,ttlMax:tk.ttlMax,holdProgress:tk.holdProgress,x:tk.x,y:tk.y}))};
 }
@@ -597,7 +597,7 @@ window.__DBG={
     return {active:activeSide,sides:[dbgSide(sides[0]),dbgSide(sides[1])],
       switchInterval:switchInterval,switchTimer:switchTimer,wave:wave,switches:switches,
       focus:focus,maxFocus:maxFocus,cleared:cleared,score:score,holdEvents:aliveHolds(),
-      respite:respite,t:t,over:over,steps:lastSteps};
+      respite:respite,t:t,over:over,steps:lastSteps,holdTime:TUNE.holdTime,paused:paused};
   },
   reset(){initGame();},
   forceSwitch(){doSwitch();},
@@ -610,6 +610,12 @@ window.__DBG={
     const idx=(side==='right'||side===1)?1:0;
     if(!sides)initGame();
     return spawnHold(idx,ttl).id;
+  },
+  // 清空某侧现存事件，便于在确定的输入下断言长按判定（否则同侧 tap 会先被命中）
+  clearSide(side){
+    const idx=(side==='right'||side===1)?1:0;
+    sides[idx].tokens.length=0; sides[idx].kinds.length=0;
+    return sides[idx].tokens.length;
   }
 };
 initGame();resize();requestAnimationFrame(frame);

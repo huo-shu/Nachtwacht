@@ -376,12 +376,13 @@ function forceTurn(pid){
   if(typeof pid==='number')pid=PIDs[pid];
   const p=state.people[pid];
   if(!p)return false;
-  if(!p.turned){
-    p.turned=true;p.turnKind=Math.random()<0.5?'cold':'disappear';
-    p.away=p.turnKind==='disappear'?TUNE.disappearRounds:0;
-    turnAnims.push({pid:pid,t0:clock});save();
-  }
-  return true;
+  if(p.turned)return true;
+  // 走真实转折路径（maybeTurn）而不是直接置位：这样关联传播、linkHits 去重、
+  // 转折动效都与实际玩法一致，验收断言才有意义。
+  p.cd=TUNE.cdMax;
+  const r=maybeTurn(pid,'debug');
+  if(r)save();   // 与 applyChoice 一致：转折后立即落盘，否则刷新即丢
+  return r;
 }
 function resetAll(){
   state=defaults();

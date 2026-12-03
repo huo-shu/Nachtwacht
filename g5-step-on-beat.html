@@ -694,7 +694,9 @@ window.__DBG = {
       rating:rate(), holdNotes:(function(){ let k=0; for(const n of chart) if(n.kind==='hold')k++; return k; })(),
       holdsHit:holdsHit, bpm:TUNE.bpm, practice:PRACTICE, latency:TUNE.latencyOffset,
       judgeY:TUNE.judgeY, pps:TUNE.pps,
-      world:{ w:WORLD.w, h:WORLD.h }, clockWall:clockWall
+      world:{ w:WORLD.w, h:WORLD.h }, clockWall:clockWall,
+      redNotes:(function(){ let k=0; for(const n of chart) if(n.kind==='red')k++; return k; })(),
+      greenNotes:(function(){ let k=0; for(const n of chart) if(n.kind==='green')k++; return k; })()
     };
   },
   reset: reset,
