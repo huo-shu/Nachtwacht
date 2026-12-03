@@ -305,3 +305,52 @@ alpha 0.045/0.085/0.150）后边缘才柔下来像光。
 
 - 截图 15 → 17 张；《夜航》仍 29 PASS / 0 FAIL（新图并入"归档截图已生成"这一条）
 - `sh tools/qa-all.sh` 十阶段全绿；`voyage.html` 73.2 → 74.7 KB
+
+---
+
+## 阶段九 · 归档六作、建私有仓库、发 v0.2
+
+### 归档
+
+六个原型（`g1`–`g6`）与旧的六卡片入口移入 `archive/`，根目录只留《夜航》：
+
+```
+index.html    # 重写为《夜航》入口：标题 + 「开始航行」+ 归档链接
+voyage.html   # 游戏本体
+archive/      # 六作 + 旧入口（v0.2 冻结）
+```
+
+难点不在搬文件，在**验收脚本的路径**。9 个脚本都以 `process.cwd()` 为根、硬编码裸文件名，
+直接改成 `archive/g1-line.html` 会连锁出两个问题：截图名会变成 `docs/shots/archive/g1-line.png`
+（目录不存在），以及散落在各处的字符串要逐个改、容易漏。
+
+解法是加 `tools/paths.mjs`：`gamePath(root, file)` 先找根目录、再找 `archive/`，
+`shotName()` 统一取 `basename`。每个脚本只改**一处路径解析点**，文件清单原样不动，
+归档前后都能跑。
+
+### 顺手修掉一个偶发失败
+
+归档后第一次全量验收，`qa-spec` 的 G2 断言挂了（`diff=0px land=true`），复跑两次又过，
+而且 `diff` 在 12/14 px 之间漂——典型的时序竞态，不是归档引起的：
+
+> `__DBG.teleport()` 会把 `onGround` 置 false，测试紧接着 30 ms 后就发 `jump`。
+> "起跳那一刻是否已落地"取决于两次 CDP 调用的间隔，于是结果在
+> "差 N px" 与 "预测能落到下一块" 之间随机跳。
+
+改成先轮询 `onGround===true` 再起跳，连跑 5 次 `diff=27px` 稳定。
+**这类"偶发"不该靠重跑蒙过去**，它迟早会在别人机器上变成真失败。
+
+### 发布
+
+- 私有仓库 `huo-shu/webgame`，默认分支 `main`，历史三个标签（`v1.0-mvp` / `v1.1` / `v0.2`）一并推送
+- 最小包由 `tools/build-dist.mjs` 生成：只含 `voyage.html` + `README.txt`，
+  打包前校验零外链（否则"双击即玩"不成立）；`dist/` 不入库，zip 作为 release 资产
+- 打包必须用 Windows 自带 `bsdtar`（`C:/Windows/System32/tar.exe`）：
+  PATH 里的 `tar` 是 Git Bash 的 GNU tar，不支持 `-a`，还会把盘符当成远程主机
+- 发布前清掉文档里的本机绝对路径（`ACCEPTANCE` 的 `cd` 命令、`DESIGN-v0.2` 的外部规划文档引用）
+
+### 验证
+
+- 十阶段全量验收全绿，《夜航》29 PASS / 0 FAIL（含归档六作）
+- release 资产下载后解压，`voyage.html` 与仓库版 `cmp` **逐字节一致**
+- 远端根目录确认只有 `index.html` / `voyage.html` / `archive/` / `docs/` / `tools/` / `README.md` / `.gitignore`

@@ -102,6 +102,12 @@ node tools/build-dist.mjs v0.2    # 生成最小发布包 dist/voyage-v0.2.zip
 
 验收脚本零依赖：Node 22+ 的全局 `WebSocket` / `fetch` 直连本机 Chrome 的 DevTools Protocol。截图保存在 `docs/shots/`。
 
+## 发布
+
+- 仓库：<https://github.com/huo-shu/webgame>（private）
+- 版本：`v0.2`，release 资产为 `voyage-v0.2.zip`（28 KB，内含 `voyage.html` + `README.txt`）
+- 说明：release 正文见 `docs/RELEASE-v0.2.md`；包由 `node tools/build-dist.mjs v0.2` 生成
+
 ## 设计取舍
 
 - **物理与帧率解耦**：所有作品用 1/120 s 固定步长累加器；rAF 只喂时间戳，不参与物理计算。G1 的阻尼系数 `0.96` 锚定"每 1/60 秒"，写成 `pow(0.96, dt*60)`，避免 60Hz 与 120Hz 手感差 11 倍。
