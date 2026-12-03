@@ -97,6 +97,28 @@ a.card:active{transform:translateY(-1px)}
 .c6 .line{color:#6B6353}
 .c6 .go{color:#8A8578}
 
+/* 夜航 · 融合作（featured hero） */
+a.hero{display:block;position:relative;max-width:1160px;margin:0 auto 22px;text-decoration:none;color:inherit;
+  overflow:hidden;border-radius:8px;min-height:200px;border:1px solid rgba(255,184,77,.28);
+  background:linear-gradient(180deg,#0A1322 0%,#050A14 60%,#0D1A2E 100%);
+  transition:transform .18s cubic-bezier(.2,.8,.2,1),border-color .18s}
+a.hero:hover,a.hero:focus-visible{transform:translateY(-3px);border-color:rgba(255,184,77,.6);outline:none}
+a.hero .hbody{position:absolute;inset:0;padding:26px 30px;display:flex;flex-direction:column;justify-content:center}
+a.hero .htag{font:10px ui-monospace,monospace;letter-spacing:.16em;color:#FFB84D;margin-bottom:8px}
+a.hero .htitle{font-size:clamp(24px,4vw,34px);font-weight:600;color:#EAF1FA;letter-spacing:.04em;
+  font-family:"Songti SC","SimSun",serif}
+a.hero .hline{margin-top:8px;font-size:13px;color:#9BA9BC;line-height:1.6;max-width:640px}
+a.hero .hgo{position:absolute;right:26px;bottom:22px;font:11px ui-monospace,monospace;color:#FFB84D;letter-spacing:.06em}
+a.hero .moon{position:absolute;right:8%;top:24%;width:56px;height:56px;border-radius:50%;
+  background:#FFB84D;box-shadow:0 0 40px 8px rgba(255,184,77,.28)}
+a.hero .hull{position:absolute;right:12%;top:52%;width:60px;height:22px;
+  border-left:2px solid #C8D8E8;border-right:2px solid #C8D8E8;border-bottom:2px solid #C8D8E8;
+  transform:perspective(60px) rotateX(24deg)}
+a.hero .wave{position:absolute;left:0;right:0;bottom:0;height:60px;
+  background:repeating-linear-gradient(90deg,transparent 0 18px,rgba(74,111,165,.28) 18px 20px);
+  mask-image:linear-gradient(180deg,transparent,#000);-webkit-mask-image:linear-gradient(180deg,transparent,#000)}
+@media(max-width:420px){a.hero{min-height:176px}a.hero .hbody{padding:20px}a.hero .moon{width:42px;height:42px;right:6%}}
+
 footer{max-width:1160px;margin:24px auto 0;font-size:11px;color:#5c6270;line-height:1.8}
 kbd{display:inline-block;padding:1px 5px;border:1px solid #30333c;border-radius:2px;
   font:10px ui-monospace,monospace;color:#8b92a2;background:#13151a}
@@ -107,6 +129,16 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid #30333c;border-radius:
 <body>
 <div id="wrap">
 <header><h1>六个小机制 <em>/ 材质样本册</em></h1><div class="ver">v0.2 · OFFLINE</div></header>
+
+<a class="hero" href="./voyage.html">
+  <div class="moon"></div><div class="hull"></div><div class="wave"></div>
+  <div class="hbody">
+    <div class="htag">FEATURED · 融合作</div>
+    <div class="htitle">夜航</div>
+    <div class="hline">一只手把一船货从内湾开进风暴，撑到灯塔。掌舵、划桨、压舱、瞭望，四机制共享同一池淡水。</div>
+  </div>
+  <span class="hgo">开始航行 →</span>
+</a>
 
 <main class="deck">
   <a class="card c1" href="./g1-line.html">
@@ -177,7 +209,7 @@ kbd{display:inline-block;padding:1px 5px;border:1px solid #30333c;border-radius:
 </div>
 <script>
 (function(){
-  var links = document.querySelectorAll('a.card');
+  var links = document.querySelectorAll('.deck a.card');
   addEventListener('keydown', function(e){
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     var i = parseInt(e.key, 10) - 1;

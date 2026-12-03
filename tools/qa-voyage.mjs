@@ -1,0 +1,246 @@
+#!/usr/bin/env node
+// 《夜航》自动化验收 — 对齐 TECH-voyage.md §9.1 / §9.2 / §9.3
+import { launchBrowser, collectErrors } from './cdp.mjs';
+import path from 'node:path';
+import fs from 'node:fs';
+
+const url = 'file:///' + path.resolve('voyage.html').replace(/\\/g,'/');
+const shotDir = 'docs/shots';
+fs.mkdirSync(shotDir, { recursive:true });
+
+let pass=0, fail=0;
+function log(ok, name, detail=''){
+  console.log(`${ok?'PASS':'FAIL'} ${name}${detail?'  '+detail:''}`);
+  ok?pass++:fail++;
+}
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+
+const b = await launchBrowser();
+try {
+  const errors = collectErrors(b);
+  await b.goto(url);
+  await sleep(500);
+
+  // ---- A0 加载与静态 ----
+  log(await b.eval('!!(window.__DBG && __DBG.ready)'), 'A0 __DBG ready');
+  const src = fs.readFileSync('voyage.html','utf8').replace(/<!--[\s\S]*?-->/g,'');
+  const ext = [...src.matchAll(/(?:src|href)\s*=\s*["'](?:https?:)?\/\/[^"']+/gi)];
+  log(ext.length===0, 'A0 零外链', ext.map(m=>m[0]).join(', '));
+  log(errors.length===0, 'A0 无 JS 错误', errors.slice(0,3).join(' | '));
+
+  // 切到 375×667 视口
+  await b.send('Emulation.setDeviceMetricsOverride',{width:375,height:667,deviceScaleFactor:2,mobile:true});
+  await b.eval('dispatchEvent(new Event("resize"))');
+  await sleep(200);
+
+  // ---- §9.1 八条自动化断言 ----
+  const ev = async expr => await b.eval(expr);
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.setDist(100); __DBG.setRes({water:100,hull:5,cargo:0});');
+  let s0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.injectTap("C")');
+  let s1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(Math.abs(s1.speed-s0.speed)<1e-6, 'V1 0m 只有掌舵有效（tap 不改速度）', `${s0.speed}->${s1.speed}`);
+  await ev('__DBG.pause(false)');
+
+  await ev('__DBG.reset(); __DBG.setDist(500); __DBG.setRes({water:100,hull:5,cargo:0});');
+  s0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.injectTap("C"); __DBG.tick(1)');
+  s1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(Math.abs(s1.speed-s0.speed)>1e-6, 'V2 400m 解锁划桨（tap 改速度）', `${s0.speed.toFixed(2)}->${s1.speed.toFixed(2)}`);
+
+  await ev('__DBG.reset(); __DBG.setDist(1200); __DBG.setRes({water:100,hull:5});');
+  s0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.injectHold(400); __DBG.tick(0.1)');
+  s1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(Math.abs(s1.pitch-s0.pitch)>1e-6, 'V3 1100m 解锁压舱（hold 改 pitch）', `${s0.pitch.toFixed(2)}->${s1.pitch.toFixed(2)}`);
+
+  await ev('__DBG.reset(); __DBG.setDist(2000); __DBG.setRes({water:100,hull:5});');
+  await ev('__DBG.spawnLight("L"); __DBG.injectTap("L")');
+  const lh = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.spawnLight("R"); __DBG.injectTap("R")');
+  const rh = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(lh.lookSide==='L' && rh.lookSide==='R', 'V4 1900m 解锁瞭望（左右分侧）', `${lh.lookSide}/${rh.lookSide}`);
+
+  // 隔离：禁用瞭望/礁石伤害（把船体设大），只验证淡水计时器
+  await ev('__DBG.reset(); __DBG.setDist(2000); __DBG.setRes({water:0,hull:999}); __DBG.tick(31)');
+  let st = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(st.state==='result' && st.result.includes('漂流'), 'V5 淡水归零 30s 失败', `${st.state} ${st.result}`);
+
+  await ev('__DBG.reset(); __DBG.setDist(500); __DBG.setRes({water:100,hull:0}); __DBG.tick(0.05)');
+  st = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(st.state==='result' && st.result.includes('沉没'), 'V6 船体归零立即失败', `${st.state} ${st.result}`);
+
+  await ev('__DBG.reset(); __DBG.setRes({cargo:6})');
+  st = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(st.waterMax===52, 'V7 满舱上限 52', `waterMax=${st.waterMax}`);
+
+  const bpms=[];
+  for (const [m,exp] of [[100,84],[500,96],[1200,108],[2000,120],[2700,132]]){
+    await ev(`__DBG.reset(); __DBG.setDist(${m})`);
+    const v = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).bpm;
+    bpms.push(v);
+  }
+  log(JSON.stringify(bpms)==='[84,96,108,120,132]', 'V8 五段 BPM', bpms.join('/'));
+
+  // V9 判定窗：拍上 +1.2（PERFECT）、反拍 −0.5（miss）、近拍（62.5ms）仍判 PERFECT
+  const judge = async phase => {
+    await ev(`__DBG.pause(true); __DBG.reset(); __DBG.setDist(500); __DBG.setRes({water:100,hull:999,cargo:0}); __DBG.setSpeed(8); __DBG.setPhase(${phase})`);
+    const a = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).speed;
+    await ev('__DBG.injectTap("C")');
+    const c = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).speed;
+    return +(c-a).toFixed(2);
+  };
+  const dOn = await judge(0.0), dOff = await judge(0.5), dNear = await judge(0.1);
+  log(dOn===1.2 && dOff===-0.5 && dNear===1.2, 'V9 划桨判定窗', `拍上=${dOn} 反拍=${dOff} 近拍=${dNear}`);
+  await ev('__DBG.pause(false)');
+
+  // V10 压舱保护：持续压舱 20s 剩余船体 > 不压舱
+  const ballastRun = async hold => {
+    await ev('__DBG.pause(false); __DBG.reset(); __DBG.setDist(1150); __DBG.setRes({water:100,hull:20}); __DBG.start(); __DBG.setDist(1150); __DBG.setRes({hull:20});');
+    await ev(`__DBG.pinBallast(${hold})`);
+    await ev('__DBG.tick(20)');
+    const h = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).hull;
+    await ev('__DBG.pinBallast(false)');
+    return h;
+  };
+  const hullNo = await ballastRun(false), hullYes = await ballastRun(true);
+  log(hullYes>hullNo, 'V10 压舱用速度换安全', `不压=${hullNo} 压舱=${hullYes}`);
+
+  // V11 瞭望长按拖走光点 → 货物 +1
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.setDist(2000); __DBG.setRes({water:100,hull:999,cargo:0}); __DBG.spawnLight("L"); __DBG.injectTap("L")');
+  const c0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).cargo;
+  await ev('__DBG.injectHold(500); __DBG.tick(0.1)');
+  const c1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).cargo;
+  log(c1===c0+1, 'V11 长按拖走光点 +1 货物', `货物 ${c0}->${c1}`);
+  await ev('__DBG.pause(false)');
+
+  // ---- 玩法闭环补充 ----
+  // 隔离：船体设大，避免 60s 无操作被礁石撞沉掩盖"引擎是否崩溃"的判断
+  await ev('__DBG.reset(); __DBG.start(); __DBG.setRes({hull:999}); __DBG.tick(60)');
+  st = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(st.state==='playing' && st.dist>0, 'P1 60s 连续航行无崩溃', `dist=${st.dist.toFixed(0)}`);
+
+  await ev('__DBG.reset(); __DBG.setDist(1090); __DBG.setRes({hull:999}); __DBG.tick(3)');
+  st = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(st.state==='port', 'P2 1100m 港口触发', `state=${st.state} dist=${st.dist.toFixed(0)}`);
+
+  await ev('__DBG.reset(); __DBG.setDist(2999); __DBG.tick(1)');
+  st = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(st.state==='result' && st.result==='抵达', 'P3 3000m 到港结算', `${st.state} ${st.result}`);
+
+  // P4 真实触摸输入：拖拽掌舵 + 结果页"再出航"按钮命中
+  await b.send('Emulation.clearDeviceMetricsOverride');
+  await b.send('Emulation.setDeviceMetricsOverride',{width:375,height:667,deviceScaleFactor:2,mobile:true});
+  await b.eval('dispatchEvent(new Event("resize"))');
+  await b.goto(url);
+  await b.send('Emulation.setDeviceMetricsOverride',{width:375,height:667,deviceScaleFactor:2,mobile:true});
+  await b.eval('dispatchEvent(new Event("resize"))');
+  await sleep(150);
+  const tap = async (x,y)=>{ await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:1}]});
+    await b.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]}); };
+  await tap(187,372); await sleep(80);
+  const x0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).x;
+  await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:150,y:540,id:1}]});
+  await b.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:300,y:540,id:1}]});
+  await b.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await sleep(80);
+  const x1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).x;
+  log(x1>x0+50, 'P4 触摸拖拽掌舵', `x ${x0.toFixed(0)}->${x1.toFixed(0)}`);
+  await ev('__DBG.setDist(2999); __DBG.tick(1)');
+  await tap(187,414); await sleep(100);
+  const rs = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(rs.state==='playing' && rs.dist<10, 'P4 再出航按钮命中', `${rs.state} dist=${rs.dist.toFixed(0)}`);
+
+  // ---- §9.2 人眼截图判据 ----
+  const segColors=[];
+  for (const [m,name] of [[100,'S1'],[500,'S2'],[1200,'S3'],[2000,'S4'],[2700,'S5']]){
+    // 确定性截图：暂停循环 + 清空随机实体，只留天色/海面/HUD，避免随机礁石污染色差
+    await ev(`__DBG.pause(true); __DBG.reset(); __DBG.setDist(${m}); __DBG.clearEnt(); __DBG.mute(true)`);
+    await sleep(120);
+    const f = `${shotDir}/voyage-${name}.png`;
+    await b.screenshot(f);
+    segColors.push(f);
+  }
+  await ev('__DBG.pause(false)');
+  log(segColors.every(f=>fs.statSync(f).size>1000), '§9.2 五段截图已生成');
+
+  // §9.2 五段天色可辨：截图顶部天光带两两 ΔE > 20
+  const { execFileSync } = await import('node:child_process');
+  try {
+    const dEout = execFileSync('python', ['-c', `
+from PIL import Image
+import itertools, math, warnings
+warnings.filterwarnings('ignore')
+files=['docs/shots/voyage-S%d.png'%i for i in range(1,6)]
+def avg(f):
+ im=Image.open(f).convert('RGB').crop((0,110,750,400))
+ p=list(im.getdata()); n=len(p)
+ return tuple(sum(q[i] for q in p)/n for i in range(3))
+def lab(c):
+ r,g,b=[v/255 for v in c]
+ f=lambda t:t/12.92 if t<=.04045 else ((t+.055)/1.055)**2.4
+ r,g,b=f(r),f(g),f(b)
+ x=(r*.4124+g*.3576+b*.1805)/.95047; y=r*.2126+g*.7152+b*.0722; z=(r*.0193+g*.1192+b*.9505)/1.08883
+ q=lambda t:t**(1/3) if t>.008856 else 7.787*t+16/116
+ return (116*q(y)-16,500*(q(x)-q(y)),200*(q(y)-q(z)))
+L=[lab(avg(f)) for f in files]
+m=min(math.dist(L[i],L[j]) for i,j in itertools.combinations(range(5),2))
+print(round(m,1))
+`], { encoding:'utf8' });
+    const minDE = parseFloat(dEout.trim());
+    log(minDE>20, '§9.2 五段天色两两 ΔE>20', `minΔE=${minDE}`);
+  } catch(e){ log(false, '§9.2 五段天色两两 ΔE>20', String(e).slice(0,120)); }
+
+  // 标题页 + 首屏手势图标（未 start，真实标题态）
+  await b.goto(url);
+  await b.send('Emulation.setDeviceMetricsOverride',{width:375,height:667,deviceScaleFactor:2,mobile:true});
+  await b.eval('dispatchEvent(new Event("resize"))');
+  await sleep(200);
+  await b.screenshot(`${shotDir}/voyage-title.png`);
+  await ev('__DBG.start()');
+  await sleep(200);
+  await b.screenshot(`${shotDir}/voyage-hint.png`);
+  log(true, '§9.2 标题/手势截图已生成');
+
+  // §9.2 主体占比：非平坦行包围盒 ≥ 0.65（用真实游戏态截图，含礁石/船/HUD）
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.setRes({hull:999}); __DBG.tick(3); __DBG.pause(true)');
+  await sleep(120);
+  await b.screenshot(`${shotDir}/voyage-gameplay.png`);
+  await ev('__DBG.pause(false)');
+  try {
+    const ratioOut = execFileSync('python', ['-c', `
+from PIL import Image
+import warnings; warnings.filterwarnings('ignore')
+im=Image.open('docs/shots/voyage-gameplay.png').convert('RGB')
+w,h=im.size; px=im.load()
+rows=[]
+for y in range(0,h,4):
+    colors=set()
+    for x in range(0,w,8): colors.add(px[x,y])
+    if len(colors)>3: rows.append(y)
+span=(max(rows)-min(rows))/h if rows else 0
+print(round(span,2))
+`], { encoding:'utf8' });
+    const ratio=parseFloat(ratioOut.trim());
+    log(ratio>=0.65, '§9.2 五段主体占比 ≥0.65', `span=${ratio}`);
+  } catch(e){ log(false, '§9.2 五段主体占比', String(e).slice(0,80)); }
+
+  // ---- §9.3 性能：单帧 P95 ----
+  await ev('__DBG.reset(); __DBG.setDist(2700); __DBG.mute(true)');
+  const perf = await ev(`(()=>{const t=[];for(let i=0;i<120;i++){const a=performance.now();__DBG.tick(1/60);t.push(performance.now()-a);}t.sort((x,y)=>x-y);return JSON.stringify({p50:t[60],p95:t[114],max:t[119]});})()`);
+  const p95=JSON.parse(perf).p95;
+  log(p95<8, '§9.3 单帧 P95 < 8ms', `p95=${p95.toFixed(2)}ms`);
+
+  // 粒子上限
+  await ev('__DBG.reset(); __DBG.setDist(2700); __DBG.tick(30)');
+  st = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(st.parts<=200 && st.reefs<=24 && st.lights<=12, '§4.2 对象池上限', `parts=${st.parts} reefs=${st.reefs} lights=${st.lights}`);
+
+  log(errors.length===0, 'A1 全程无 JS 错误', errors.slice(0,3).join(' | '));
+
+  await b.send('Emulation.clearDeviceMetricsOverride');
+} finally {
+  await b.close();
+}
+console.log(`\n${pass} PASS / ${fail} FAIL`);
+process.exit(fail?1:0);

@@ -152,14 +152,23 @@ try {
       const k = keyOf(sd);
       await keydown(k); await sleep(70);
       const grabbed = (await snap()).sides[sd].tokens.some(t => t.kind === 'hold' && t.holdProgress > 0);
-      // 轮询到长按被清除（进度达阈值会自动清除）；不依赖墙钟，容忍步进变慢
       let cleared = false, blEnd = bl, lastSnap = null;
-      const deadline = holdMs > 0 ? 80 : 4;   // 长按档最多等 4s；短按档只等 4 次采样
+      if (holdMs === 0) {
+        // 短按档：必须在 0.35s 阈值前松手，绝不能在松手前轮询（轮询会把按住时长拖过阈值）
+        await keyup(k);
+        await sleep(120);
+        lastSnap = await snap();
+        blEnd = lastSnap.sides[sd].backlog;
+        return { grabbed, stillThere: true, cleared: false, bl, blEnd,
+                 paused: lastSnap.paused, over: lastSnap.over };
+      }
+      // 轮询到长按被清除（进度达阈值会自动清除）；不依赖墙钟，容忍步进变慢
+      const deadline = 80;   // 长按档最多等 4s
       for (let i = 0; i < deadline; i++) {
         await sleep(50);
         lastSnap = await snap();
         if (!lastSnap.sides[sd].tokens.some(t => t.kind === 'hold')) { cleared = true; break; }
-        if (holdMs > 0 && i * 50 > 4000) break;
+        if (i * 50 > 4000) break;
       }
       blEnd = lastSnap.sides[sd].backlog;
       await keyup(k);

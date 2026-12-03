@@ -9,7 +9,7 @@ const explicit = argv.filter(a => !a.startsWith('--'));
 const root = process.cwd();
 const games = explicit.length ? explicit : ['g1-line.html','g2-one-cell.html','g3-which-side.html',
                'g4-one-stroke.html','g5-step-on-beat.html','g6-favor.html',
-               'index.html'];
+               'voyage.html','index.html'];
 const LIMITS = { 'g4-one-stroke.html': 200 * 1024 };
 const DEFAULT_LIMIT = 120 * 1024;
 let failures = 0;
