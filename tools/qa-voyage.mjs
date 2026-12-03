@@ -227,6 +227,43 @@ print(round(span,2))
     log(ratio>=0.65, '§9.2 五段主体占比 ≥0.65', `span=${ratio}`);
   } catch(e){ log(false, '§9.2 五段主体占比', String(e).slice(0,80)); }
 
+  // ---- 归档截图：段内游玩态 / 港口 / 结算 / 五段拼图 ----
+  // 全部走 seed + freeze：截图必须逐字节可复现，否则每次验收都会脏工作区。
+  // 注意顺序——setDist 内部会 resetWorld() 消耗随机数，所以 seed 必须写在 setDist 之前。
+  for (const [m, name, sd, sec] of [[520,'S2-play',7,2.6], [2050,'S4-lights',9,2.6], [2720,'S5-play',13,2.6]]){
+    await ev(`__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(${sd}); __DBG.setDist(${m}); __DBG.setRes({hull:999,water:100}); __DBG.freeze(0); __DBG.tick(${sec}); __DBG.pause(true)`);
+    await sleep(140);
+    await b.screenshot(`${shotDir}/voyage-${name}.png`);
+  }
+  // 港口三选一 / 到港结算：靠真实状态迁移触发，不直接改 G.state
+  // 必须先 start() 再 seed()：setDist 在 title 态会调 startRun()，那会用 Date.now() 重播种，
+  // 导致随机世界每轮不同（截图不可复现）。start() 之后 state 已是 playing，setDist 不再重播种。
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(11); __DBG.setDist(1090); __DBG.setRes({hull:999,water:100,cargo:3}); __DBG.freeze(0); __DBG.tick(3); __DBG.pause(true)');
+  await sleep(140);
+  await b.screenshot(`${shotDir}/voyage-port.png`);
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(3); __DBG.setDist(2999); __DBG.setRes({hull:999,water:60,cargo:4}); __DBG.freeze(0); __DBG.tick(1); __DBG.pause(true)');
+  await sleep(140);
+  await b.screenshot(`${shotDir}/voyage-result.png`);
+  // 五段拼图：从刚生成的 S1–S5 直接合成，保证与正文引用的是同一批画面
+  try {
+    execFileSync('python', ['-c', `
+from PIL import Image, ImageDraw
+import warnings; warnings.filterwarnings('ignore')
+files=['docs/shots/voyage-S%d.png'%i for i in range(1,6)]
+ims=[Image.open(f).convert('RGB') for f in files]
+w=232; h=int(ims[0].height*w/ims[0].width); pad=8
+sheet=Image.new('RGB',(len(ims)*w+(len(ims)+1)*pad, h+2*pad), '#0b0d12')
+d=ImageDraw.Draw(sheet)
+for i,im in enumerate(ims):
+    x=pad+i*(w+pad)
+    sheet.paste(im.resize((w,h)), (x, pad))
+    d.text((x+6, h-4), 'S%d'%(i+1), fill='#d8d9de')
+sheet.save('docs/shots/voyage-contact.png')
+`]);
+    const nm = ['S2-play','S4-lights','S5-play','port','result','contact'];
+    log(nm.every(n=>fs.statSync(`${shotDir}/voyage-${n}.png`).size>1000), '§9.2 归档截图已生成', nm.length+' 张 + 拼图');
+  } catch(e){ log(false, '§9.2 归档截图已生成', String(e).slice(0,120)); }
+
   // ---- §9.3 性能：单帧 P95 ----
   await ev('__DBG.reset(); __DBG.setDist(2700); __DBG.mute(true)');
   const perf = await ev(`(()=>{const t=[];for(let i=0;i<120;i++){const a=performance.now();__DBG.tick(1/60);t.push(performance.now()-a);}t.sort((x,y)=>x-y);return JSON.stringify({p50:t[60],p95:t[114],max:t[119]});})()`);
@@ -237,6 +274,26 @@ print(round(span,2))
   await ev('__DBG.reset(); __DBG.setDist(2700); __DBG.tick(30)');
   st = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
   log(st.parts<=200 && st.reefs<=24 && st.lights<=12, '§4.2 对象池上限', `parts=${st.parts} reefs=${st.reefs} lights=${st.lights}`);
+
+  // ---- 回退路径：WebGL2 不可用时必须"能玩"，而不只是"能显示" ----
+  // 在文档创建前劫持 getContext，让 webgl/webgl2 一律返回 null，逼出 render2D 分支。
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    (()=>{ const o = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(t, ...a){
+        if (String(t).toLowerCase().indexOf('webgl') === 0) return null;
+        return o.call(this, t, ...a); }; })();` });
+  const errBefore = errors.length;
+  await b.goto(url);
+  await sleep(600);
+  await b.eval('dispatchEvent(new Event("resize"))');
+  await sleep(200);
+  log(await b.eval('!!(window.__DBG && __DBG.ready)') && errors.length===errBefore,
+      'F1 WebGL2 缺失时不报错', `新增错误 ${errors.length-errBefore}`);
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(21); __DBG.setDist(520); __DBG.setRes({hull:999,water:100}); __DBG.freeze(0); __DBG.tick(4); __DBG.pause(true)');
+  await sleep(180);
+  const fb = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(fb.state==='playing' && fb.dist>0, 'F2 回退路径可玩', `${fb.state} dist=${fb.dist.toFixed(0)}`);
+  await b.screenshot(`${shotDir}/voyage-fallback2d.png`);
 
   log(errors.length===0, 'A1 全程无 JS 错误', errors.slice(0,3).join(' | '));
 
