@@ -67,7 +67,9 @@ const C = {
    ============================================================ */
 const clamp = (v,a,b) => v<a?a:(v>b?b:v);
 const lerp  = (a,b,t) => a+(b-a)*t;
-const rnd   = (a,b) => a+Math.random()*(b-a);
+let _seed = 20261203;
+function srand(){ _seed = (_seed*1664525 + 1013904223) >>> 0; return _seed/4294967296; }
+const rnd   = (a,b) => a+srand()*(b-a);
 const TAU   = Math.PI*2;
 const D2R   = Math.PI/180;
 function hex2rgb(h){ h=h.replace('#',''); return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]; }
@@ -398,6 +400,7 @@ function resetWorld(){
   G.windSide='L'; G.windT=0;
 }
 function startRun(){
+  _seed = (Date.now() ^ (G.runs*2654435761)) >>> 0;
   G.state='playing'; G.time=0; G.dist=0; G.seg=0;
   G.speed=TUNE.speed.base; G.water=100; G.hull=5; G.cargo=0;
   G.trust=[TUNE.trust.init,TUNE.trust.init,TUNE.trust.init];
@@ -477,7 +480,7 @@ function stepMech(dt){
   }
   G.warnPulse = Math.max(0,G.warnPulse-dt);
   // 风暴闪电（随机，衰减）
-  if (storm && Math.random()<dt*0.25) G.lightning=1;
+  if (storm && srand()<dt*0.25) G.lightning=1;
   G.lightning=Math.max(0,G.lightning-dt*5);
   // 桨手抢拍（信任 0，每 20 拍）
   if (G.trust[1]===0 && seg>=1){
@@ -566,7 +569,7 @@ function stepReefs(dt,seg,storm){
 function stepLights(dt,seg,storm){
   if (seg>=3){
     G.windT-=dt;
-    if (G.windT<=0){ G.windT=TUNE.lookout.windT*(storm?0.8:1); G.windSide=Math.random()<0.5?'L':'R'; }
+    if (G.windT<=0){ G.windT=TUNE.lookout.windT*(storm?0.8:1); G.windSide=srand()<0.5?'L':'R'; }
     let gap=rnd(TUNE.lookout.gap[0],TUNE.lookout.gap[1]);
     if (storm) gap*=TUNE.storm.lookMul;
     G.lightTimer-=dt;
@@ -1796,7 +1799,9 @@ window.__DBG = {
     life:5,max:5,lit:false,salvaged:false,phase:0 }); },
   clearEnt(){ for (const p of parts) p.alive=false; for (const r of reefs) r.alive=false;
     for (const l of lights) l.alive=false; G.lightning=0; G.flash=0; },
-  mute(v){ muted=!!v; }
+  mute(v){ muted=!!v; },
+  seed(n){ _seed = (n>>>0) || 1; },
+  freeze(t){ G.time=t; G.paused=true; }
 };
 
 })();

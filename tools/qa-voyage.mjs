@@ -195,15 +195,17 @@ print(round(m,1))
   await b.goto(url);
   await b.send('Emulation.setDeviceMetricsOverride',{width:375,height:667,deviceScaleFactor:2,mobile:true});
   await b.eval('dispatchEvent(new Event("resize"))');
-  await sleep(200);
+  // 冻结时间与随机种子：标题/手势截图必须逐字节可复现，否则每次验收都会脏工作区
+  await ev('__DBG.freeze(0.8)');
+  await sleep(160);
   await b.screenshot(`${shotDir}/voyage-title.png`);
-  await ev('__DBG.start()');
-  await sleep(200);
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(11); __DBG.freeze(0); __DBG.tick(1.2)');
+  await sleep(160);
   await b.screenshot(`${shotDir}/voyage-hint.png`);
   log(true, '§9.2 标题/手势截图已生成');
 
   // §9.2 主体占比：非平坦行包围盒 ≥ 0.65（用真实游戏态截图，含礁石/船/HUD）
-  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.setRes({hull:999}); __DBG.tick(3); __DBG.pause(true)');
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.setRes({hull:999}); __DBG.seed(5); __DBG.freeze(0); __DBG.tick(3); __DBG.pause(true)');
   await sleep(120);
   await b.screenshot(`${shotDir}/voyage-gameplay.png`);
   await ev('__DBG.pause(false)');
