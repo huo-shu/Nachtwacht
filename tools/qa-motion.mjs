@@ -3,6 +3,7 @@
 // 原先用 12x12 网格哈希，粒度过粗：G4 的墨迹晕开、G5 的窄轨音符都落在网格间隙里，
 // 会把"在动"误判成"静止"。改为统计变化像素占比，阈值 0.02%。
 import { launchBrowser } from './cdp.mjs';
+import { gamePath } from './paths.mjs';
 import path from 'node:path';
 
 const GAMES = ['g1-line.html','g2-one-cell.html','g3-which-side.html',
@@ -36,7 +37,7 @@ const INPUT = {
 
 try {
   for (const name of GAMES) {
-    const p = path.join(root, name);
+    const p = gamePath(root, name);
     await b.goto('file:///' + p.replace(/\\/g,'/'));
     await sleep(220);
     await b.eval('window.__PREV=null');

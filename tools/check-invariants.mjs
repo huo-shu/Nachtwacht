@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // v0.2 不变式静态检查：防止视觉重构误改 v1.0 已验收的核心数值与规则
 import fs from 'node:fs';
+import { gamePath } from './paths.mjs';
 import path from 'node:path';
 
 const root = process.cwd();
 let fail = 0;
 function check(file, label, re, desc) {
-  const p = path.join(root, file);
+  const p = gamePath(root, file);
   if (!fs.existsSync(p)) { console.log(`FAIL ${label}: 文件不存在`); fail++; return; }
   const src = fs.readFileSync(p, 'utf8');
   const ok = typeof re === 'function' ? re(src) : re.test(src);

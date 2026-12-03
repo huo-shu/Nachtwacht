@@ -2,6 +2,7 @@
 // A5/A6/A9/A10 机制断言：依赖各文件暴露的 window.__DBG
 const SHOTS = process.env.SHOTS === '1';   // 默认不落盘，见 qa.mjs 说明
 import { launchBrowser, collectErrors } from './cdp.mjs';
+import { gamePath } from './paths.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -14,7 +15,7 @@ function log(ok, name, detail = '') {
   if (!ok) fail++;
 }
 async function open(name) {
-  const p = path.join(root, name);
+  const p = gamePath(root, name);
   if (!fs.existsSync(p)) { log(false, `${name} 存在性`, '文件不存在'); return false; }
   const errs = collectErrors(b);
   await b.goto('file:///' + p.replace(/\\/g, '/'));
@@ -112,7 +113,7 @@ try {
     await sleep(80);
     // 只比对持久化字段；fps/steps/current.left 等运行时字段必然变化
     const s0 = await b.eval('JSON.stringify({people:__DBG.snapshot().people, round:__DBG.snapshot().round, log:__DBG.snapshot().log})');
-    await b.goto('file:///' + path.join(root, 'g6-favor.html').replace(/\\/g, '/'));
+    await b.goto('file:///' + gamePath(root, 'g6-favor.html').replace(/\\/g, '/'));
     await sleep(200);
     const s1 = await b.eval('JSON.stringify({people:__DBG.snapshot().people, round:__DBG.snapshot().round, log:__DBG.snapshot().log})');
     log(s0 === s1, 'G6 刷新后状态保留', s0 === s1 ? '一致' : `${s0.slice(0,100)} -> ${s1.slice(0,100)}`);

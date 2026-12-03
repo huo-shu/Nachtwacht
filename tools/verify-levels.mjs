@@ -4,8 +4,9 @@
 // 对每个起跳面按 2px 枚举起跳点，建可达图 BFS，判定目标可达性与"捷径"存在性。
 import fs from 'node:fs';
 import path from 'node:path';
+import { gamePath } from './paths.mjs';
 
-const file = path.join(process.cwd(), 'g2-one-cell.html');
+const file = gamePath(process.cwd(), 'g2-one-cell.html');
 if (!fs.existsSync(file)) { console.error('FAIL: g2-one-cell.html 不存在'); process.exit(1); }
 const src = fs.readFileSync(file, 'utf8');
 

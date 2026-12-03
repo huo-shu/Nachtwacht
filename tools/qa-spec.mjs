@@ -3,6 +3,7 @@
 // 与 qa-v02（新玩法存在性）、qa-mechanics（v1.0 回归）互补：
 // 这里测的是"方案里写的那条判据是否真的成立"，而不是"字段是否存在"。
 import { launchBrowser, collectErrors } from './cdp.mjs';
+import { gamePath } from './paths.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -15,7 +16,7 @@ const log = (ok, name, detail = '') => {
   ok ? pass++ : fail++;
 };
 const open = async (file, query = '') => {
-  const p = path.join(root, file);
+  const p = gamePath(root, file);
   if (!fs.existsSync(p)) { log(false, `${file} 存在性`); return []; }
   const errs = collectErrors(b);
   await b.goto('file:///' + p.replace(/\\/g, '/') + query);
@@ -104,9 +105,13 @@ try {
 
     // 失败后"差 N px"标注：从地面边缘（x≈420）起跳，预测落点为空 → 掉坑后给出差值
     await b.eval('__DBG.loadLevel(1)'); await sleep(120);
-    await b.eval('__DBG.teleport(420,380)'); await sleep(200);
-    await b.eval('__DBG.setInput({right:true})'); await sleep(30);
-    await b.eval('__DBG.setInput({jump:true})');
+    await b.eval('__DBG.teleport(420,380)');
+    // 必须先等落到地面再起跳。teleport 会把 onGround 置 false，若紧接着就发 jump，
+    // "起跳时是否已落地"取决于两次 CDP 调用的间隔（毫秒级抖动），结果会在
+    // "差 N px" 与 "预测能落到下一块" 之间随机漂 —— 这就是本条的偶发失败来源。
+    let grounded = false;
+    for (let i = 0; i < 40 && !grounded; i++) { await sleep(10); grounded = (await snap()).onGround; }
+    await b.eval('__DBG.setInput({right:true, jump:true})');
     let s = null;
     for (let i = 0; i < 160; i++) {
       await sleep(20);
@@ -115,7 +120,7 @@ try {
       if (s.deathTimer >= 0 && i > 20) break;
     }
     log(!!s.pred && s.pred.diff > 0, 'G2 失败后给出"差 N px"',
-      s.pred ? `diff=${s.pred.diff}px fail=${s.pred.fail} land=${s.pred.land}` : 'pred=null');
+      (s.pred ? `diff=${s.pred.diff}px fail=${s.pred.fail} land=${s.pred.land}` : 'pred=null') + ` grounded=${grounded}`);
     await b.eval('__DBG.setInput({right:false,jump:false})');
 
     // 三星存档刷新后保留

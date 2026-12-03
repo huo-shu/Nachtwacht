@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // v0.2 新玩法断言（V5）+ v1.0 机制回归（V6）
 import { launchBrowser, collectErrors } from './cdp.mjs';
+import { gamePath } from './paths.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -13,7 +14,7 @@ const log = (ok, name, detail = '') => {
   if (!ok) fail++;
 };
 async function open(name) {
-  const p = path.join(root, name);
+  const p = gamePath(root, name);
   if (!fs.existsSync(p)) { log(false, `${name} 存在性`); return false; }
   const errs = collectErrors(b);
   await b.goto('file:///' + p.replace(/\\/g, '/'));

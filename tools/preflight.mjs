@@ -2,6 +2,7 @@
 // 静态自检：外链 / viewport / touch-action / 体积 / ES Module
 // 用法: node tools/preflight.mjs [目录]
 import fs from 'node:fs';
+import { gamePath } from './paths.mjs';
 import path from 'node:path';
 
 const argv = process.argv.slice(2);
@@ -15,7 +16,7 @@ const DEFAULT_LIMIT = 120 * 1024;
 let failures = 0;
 
 function check(file) {
-  const p = path.join(root, file);
+  const p = gamePath(root, file);
   if (!fs.existsSync(p)) { console.log(`FAIL ${file}: 文件不存在`); failures++; return; }
   const src = fs.readFileSync(p, 'utf8');
   const errs = [];

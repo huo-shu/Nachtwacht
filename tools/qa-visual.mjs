@@ -11,6 +11,7 @@
 // 必须至少有一项拉开，否则才算共用同一套皮。
 const SHOTS = process.env.SHOTS === '1';   // 默认不落盘，见 qa.mjs 说明
 import { launchBrowser, collectErrors } from './cdp.mjs';
+import { gamePath } from './paths.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -89,7 +90,7 @@ const samples = {};
 try {
   fs.mkdirSync(path.join(root, 'docs/shots/v02-thumbs'), { recursive: true });
   for (const file of GAMES) {
-    const p = path.join(root, file);
+    const p = gamePath(root, file);
     if (!fs.existsSync(p)) { log(false, `V2 ${file} 存在性`); continue; }
     const errs = collectErrors(b);
     await b.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 1, mobile: true });
