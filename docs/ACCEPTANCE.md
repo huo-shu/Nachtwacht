@@ -96,6 +96,10 @@ node tools/qa.mjs g1-line.html       # 单文件
 
 截图落盘于 `docs/shots/<文件名>.png` 与 `docs/shots/<文件名>-mobile.png`，随仓库提交。
 
+落盘是显式动作：验收脚本默认只跑断言、不写文件（`SHOTS` 未置位时跳过），
+需要重新归档证据时执行 `SHOTS=1 sh tools/qa-all.sh`。
+`voyage-*` 因随机源与动画相位已钉死，逐字节可复现，可随时重生成而不产生无意义差异。
+
 ---
 
 ## 《夜航》验收（`tools/qa-voyage.mjs`，26 条）

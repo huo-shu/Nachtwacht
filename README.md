@@ -64,7 +64,10 @@ node tools/qa.mjs                 # 通用浏览器验收 + 双视口截图
 node tools/qa-mechanics.mjs       # 各作品机制断言
 node tools/qa-voyage.mjs          # 《夜航》26 条断言（TECH §9.1/§9.2/§9.3）
 sh   tools/qa-all.sh              # 全量：以上全部 + spec/visual/motion
+SHOTS=1 sh tools/qa-all.sh        # 同上，并重写 docs/shots/ 下的验收截图
 ```
+
+截图落盘是显式动作：默认只跑断言不写文件，避免每次验收都脏工作区。需要归档证据时加 `SHOTS=1`。
 
 验收脚本零依赖：Node 22+ 的全局 `WebSocket` / `fetch` 直连本机 Chrome 的 DevTools Protocol。截图保存在 `docs/shots/`。
 

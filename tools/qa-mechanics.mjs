@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // A5/A6/A9/A10 机制断言：依赖各文件暴露的 window.__DBG
+const SHOTS = process.env.SHOTS === '1';   // 默认不落盘，见 qa.mjs 说明
 import { launchBrowser, collectErrors } from './cdp.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -53,7 +54,7 @@ try {
     const st = JSON.parse(shown);
     log(st.vis === true && isFinite(Number(st.v)) && Number(st.v) >= 0,
       'G1 结束页显示存活秒数', `面板=${st.vis} 秒数=${st.v}`);
-    await b.screenshot('docs/shots/g1-end.png');
+    if (SHOTS) await b.screenshot('docs/shots/g1-end.png');
   });
 
   await run('g3-which-side.html', async () => {
@@ -87,7 +88,7 @@ try {
       labels.push(await b.eval('__DBG.lastLabel && __DBG.lastLabel()'));
     }
     log(labels.every(Boolean) && new Set(labels).size >= 2, 'G4 不同笔迹产生不同标签', labels.join(' / '));
-    await b.screenshot('docs/shots/g4-strokes.png');
+    if (SHOTS) await b.screenshot('docs/shots/g4-strokes.png');
   });
 
   await run('g5-step-on-beat.html', async () => {
@@ -101,7 +102,7 @@ try {
     const r1 = await b.eval('__DBG.judgeAt(0.12, "green")');
     const r2 = await b.eval('__DBG.judgeAt(0.3, "green")');
     log(r1 === 'GOOD' && r2 === null, 'G5 ±180ms 窗口边界', `0.12=${r1} 0.3=${r2}`);
-    await b.screenshot('docs/shots/g5-play.png');
+    if (SHOTS) await b.screenshot('docs/shots/g5-play.png');
   });
 
   await run('g6-favor.html', async () => {
@@ -115,7 +116,7 @@ try {
     await sleep(200);
     const s1 = await b.eval('JSON.stringify({people:__DBG.snapshot().people, round:__DBG.snapshot().round, log:__DBG.snapshot().log})');
     log(s0 === s1, 'G6 刷新后状态保留', s0 === s1 ? '一致' : `${s0.slice(0,100)} -> ${s1.slice(0,100)}`);
-    await b.screenshot('docs/shots/g6-ledger.png');
+    if (SHOTS) await b.screenshot('docs/shots/g6-ledger.png');
   });
 } finally { await b.close(); }
 console.log(fail ? `\n${fail} 项未通过` : '\n机制验收全部通过');

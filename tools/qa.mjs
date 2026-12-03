@@ -2,6 +2,10 @@
 // 自动化验收：A1 无错误 / A2 零外链 / A3 3秒可交互 / A4 触摸不滚动 / A7 双视口截图
 // 用法: node tools/qa.mjs [g1-line.html ...]
 import { launchBrowser, collectErrors } from './cdp.mjs';
+
+// 截图落盘是显式动作：默认不写，避免每次验收都脏工作区。
+// 归档证据时用 `SHOTS=1 sh tools/qa-all.sh`。
+const SHOTS = process.env.SHOTS === '1';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -62,13 +66,13 @@ try {
       // 触摸测试会按住画布导致 G1 结束；先复位再截图，保证证据是游戏态
       await b.eval('if (window.__DBG && __DBG.reset) __DBG.reset()');
       await new Promise(r => setTimeout(r, 80));
-      await b.screenshot(`docs/shots/${t.replace('.html','')}-mobile.png`);
+      if (SHOTS) await b.screenshot(`docs/shots/${t.replace('.html','')}-mobile.png`);
       await b.send('Emulation.clearDeviceMetricsOverride');
     }
 
     await b.eval('if (window.__DBG && __DBG.reset) __DBG.reset()');
     await new Promise(r => setTimeout(r, 80));
-    await b.screenshot(`docs/shots/${t.replace('.html','')}.png`);
+    if (SHOTS) await b.screenshot(`docs/shots/${t.replace('.html','')}.png`);
   }
 } finally {
   await b.close();
