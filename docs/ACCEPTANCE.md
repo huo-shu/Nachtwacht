@@ -83,7 +83,7 @@ V1–V8 只断言"新玩法存在"，不保证方案 `webgame-v0.2-full.md` 各�
 ## 运行方式
 
 ```bash
-cd C:/Users/TEST2/Documents/PriRea4AcaRes/Web/webgame
+cd <仓库根目录>
 node tools/preflight.mjs
 node tools/verify-levels.mjs
 node tools/qa.mjs                    # 通用 A1–A4 + 双视口截图
