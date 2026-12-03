@@ -6,30 +6,43 @@
 <title>人情余额</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
-  html,body{width:100%;height:100%;overflow:hidden;background:#0b0d12;
+  html,body{width:100%;height:100%;overflow:hidden;background:#EFE6D2;
     touch-action:none;-webkit-tap-highlight-color:transparent;
     user-select:none;-webkit-user-select:none;
-    font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;color:#e8edf5}
+    font-family:"Songti SC","SimSun","Noto Serif SC",serif;color:#1F3A5F}
   #cv{display:block;width:100%;height:100%;touch-action:none}
   #banner{position:absolute;top:0;left:0;right:0;z-index:10;display:none;
     align-items:center;justify-content:center;text-align:center;padding:6px 10px;
-    min-height:34px;background:#ff3b4e;color:#fff;font-size:12px;line-height:1.4}
+    min-height:32px;background:#B3402F;color:#F5EEDC;font-size:12px;line-height:1.4}
   #banner.on{display:flex}
   .ctl{position:absolute;display:none;align-items:center;justify-content:center;
-    border-radius:11px;border:1px solid rgba(255,255,255,.22);
-    background:rgba(255,255,255,.08);color:#e8edf5;font-size:15px;font-family:inherit;
-    cursor:pointer;min-height:44px;touch-action:manipulation}
+    border-radius:2px;border:1px solid #B9A882;
+    background:#F5EEDC;color:#1F3A5F;font-family:inherit;font-size:15px;
+    cursor:pointer;touch-action:manipulation;box-shadow:0 2px 0 rgba(90,70,40,.14)}
   .ctl.on{display:inline-flex}
-  #btnHelp{background:rgba(56,211,159,.18);border-color:rgba(56,211,159,.6);color:#8fe3c4;font-weight:600}
-  #btnRefuse{background:rgba(255,59,78,.14);border-color:rgba(255,59,78,.45);color:#ff9aa4}
+  .ctl:active{transform:translateY(1px);box-shadow:0 1px 0 rgba(90,70,40,.14)}
+  #btnHelp{border-color:#1F3A5F;font-weight:600}
+  #btnPolite{color:#6B6353}
+  #btnRefuse{border-color:#B3402F;color:#B3402F}
+  #btnStart,#btnBack{font-size:16px;letter-spacing:.12em;background:#E8D9B5;border-color:#9C8B66}
+  #btnSettings{position:absolute;display:flex;align-items:center;justify-content:center;
+    border:1px solid rgba(31,58,95,.24);border-radius:2px;background:rgba(245,238,220,.7);
+    color:#1F3A5F;font-family:inherit;font-size:16px;cursor:pointer}
+  #tearPanel{position:absolute;display:none;flex-direction:column;gap:6px;
+    padding:8px;background:#F5EEDC;border:1px solid #C9BC9E;border-radius:2px;
+    box-shadow:0 4px 14px rgba(70,55,30,.22);z-index:8}
+  #tearPanel.on{display:flex}
+  #btnTear{padding:8px 10px;border:1px solid #B3402F;border-radius:2px;
+    background:transparent;color:#B3402F;font-family:inherit;font-size:12px;cursor:pointer}
   #toast{position:absolute;z-index:9;display:none;transform:translate(-50%,-50%);
-    background:rgba(11,13,18,.96);border:1px solid #ff3b4e;color:#ff9aa4;
-    padding:10px 18px;border-radius:10px;font-size:14px;pointer-events:none;white-space:nowrap}
+    background:#E8D9B5;border:1px solid #B3402F;color:#B3402F;
+    padding:9px 16px;border-radius:2px;font-size:13px;pointer-events:none;white-space:nowrap;
+    box-shadow:0 3px 10px rgba(70,55,30,.18)}
   #toast.on{display:block}
-  #dbg{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.74);
-    border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:8px 10px;
-    font:12px/1.6 "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
-    color:#8fe3c4;white-space:pre;pointer-events:none;font-variant-numeric:tabular-nums}
+  #dbg{position:absolute;left:8px;bottom:8px;background:rgba(239,230,210,.94);
+    border:1px solid #C9BC9E;border-radius:2px;padding:8px 10px;
+    font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
+    color:#1F3A5F;white-space:pre;pointer-events:none;font-variant-numeric:tabular-nums}
   .hidden{display:none}
 </style>
 </head>
@@ -40,540 +53,754 @@
 <button class="ctl" id="btnPolite">委婉拒绝</button>
 <button class="ctl" id="btnRefuse">不帮</button>
 <button class="ctl" id="btnStart">开始新一轮</button>
-<button class="ctl" id="btnBack">回到账本</button>
+<button class="ctl" id="btnBack">继续记</button>
+<button id="btnSettings">⋯</button>
+<div id="tearPanel"><button id="btnTear">撕掉重来</button></div>
 <div id="toast">你没回应</div>
 <div id="dbg" class="hidden"></div>
-
 <script>
 (function(){
 'use strict';
 
-/* ================= 全部可调参数（单一真源） ================= */
+/* ================= 参数与常量（核心数值不动） ================= */
 const TUNE = {
-  world:{ w:400, h:700 },
+  world:{w:400,h:700},
   favorMax:5, cdMax:3, bondMax:1000000,
-  requestsPerRound:3,
-  requestSeconds:10,
-  disappearRounds:3,
-  logKeep:20,
+  requestsPerRound:3, requestSeconds:10,
+  disappearRounds:3, logKeep:20,
   dt:1/120, maxSteps:8
 };
-const KEY = 'renqing.v1';
-const DEBUG = /[?&]debug=1/.test(location.search);
-const FONT = '"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
-
-const DEFAULT_PEOPLE = {
-  roommate: { name:'室友',     tag:'同屋',   pool:['带个饭','帮拿快递','借下充电器','替我答个到'] },
-  classmate:{ name:'同学',     tag:'同班',   pool:['借笔记','帮占座','抄下作业','帮签个到'] },
-  club:     { name:'社团伙伴', tag:'同团',   pool:['换班','搬下物料','帮我顶一次会','借下电脑'] },
-  senior:   { name:'学长',     tag:'带过我', pool:['借下实验钥匙','帮你看个论文','问个选课的事','替我取个快递'] },
-  neighbor: { name:'隔壁',     tag:'借过伞', pool:['借下WiFi密码','帮收个衣服','借个梯子','快递放我这'] },
-  groupmate:{ name:'小组队友', tag:'一组',   pool:['对下PPT','帮我改一页','借下参考书','替我做个表'] }
+const KEY='renqing.v1';
+const DEBUG=/(?:\?|&)debug=1(?:&|$)/.test(location.search);
+const LITE=/(?:\?|&)lite=1(?:&|$)/.test(location.search);
+const REDUCED=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+const FONT='"Songti SC","SimSun","Noto Serif SC",serif';
+const HAND='"Kaiti SC","KaiTi","STKaiti","Songti SC",serif';
+const MONO='ui-monospace,"SF Mono",Consolas,monospace';
+const C={paper:'#EFE6D2',line:'#C9BC9E',blue:'#1F3A5F',red:'#B3402F',pencil:'#6B6353',hi:'#E8D9B5'};
+const LINKS=[
+  {a:'roommate',b:'classmate',label:'室友'},
+  {a:'club',b:'senior',label:'社团伙伴'}
+];
+const DEFAULT_PEOPLE={
+  roommate: {name:'室友',     tag:'同屋',   pool:['带个饭','帮拿快递','借下充电器','替我答个到']},
+  classmate:{name:'同学',     tag:'同班',   pool:['借笔记','帮占座','抄下作业','帮签个到']},
+  club:     {name:'社团伙伴', tag:'同团',   pool:['换班','搬下物料','帮我顶一次会','借下电脑']},
+  senior:   {name:'学长',     tag:'带过我', pool:['借下实验钥匙','帮你看个论文','问个选课的事','替我取个快递']},
+  neighbor: {name:'隔壁',     tag:'借过伞', pool:['借下WiFi密码','帮收个衣服','借个梯子','快递放我这']},
+  groupmate:{name:'小组队友', tag:'一组',   pool:['对下PPT','帮我改一页','借下参考书','替我做个表']}
 };
-const COLD_POOL = ['把我的东西还我','这事你自己弄','以后别找我'];
-const PIDs = Object.keys(DEFAULT_PEOPLE);
+const COLD_POOL=['把我的东西还我','这事你自己弄','以后别找我'];
+const PIDs=Object.keys(DEFAULT_PEOPLE);
 
-/* ================= 运行时骨架（逐字复用 CONVENTIONS 第2节） ================= */
-const WORLD = TUNE.world;
-const cv = document.getElementById('cv'), ctx = cv.getContext('2d', { alpha:false });
-const bannerEl = document.getElementById('banner');
-const btnHelp = document.getElementById('btnHelp'), btnPolite = document.getElementById('btnPolite');
-const btnRefuse = document.getElementById('btnRefuse'), btnStart = document.getElementById('btnStart');
-const btnBack = document.getElementById('btnBack');
-const toastEl = document.getElementById('toast');
-const dbgEl = document.getElementById('dbg');
-if (DEBUG) dbgEl.classList.remove('hidden');
-
-let scale = 1, ox = 0, oy = 0;
+/* ================= 运行时骨架 ================= */
+const WORLD=TUNE.world;
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d',{alpha:false});
+const bannerEl=document.getElementById('banner');
+const btnHelp=document.getElementById('btnHelp'),btnPolite=document.getElementById('btnPolite');
+const btnRefuse=document.getElementById('btnRefuse'),btnStart=document.getElementById('btnStart');
+const btnBack=document.getElementById('btnBack'),btnSettings=document.getElementById('btnSettings');
+const tearPanel=document.getElementById('tearPanel'),btnTear=document.getElementById('btnTear');
+const toastEl=document.getElementById('toast'),dbgEl=document.getElementById('dbg');
+if(DEBUG)dbgEl.classList.remove('hidden');
+let DPR=1,scale=1,ox=0,oy=0;
 function resize(){
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  const cw = innerWidth, ch = innerHeight;
-  cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
-  cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
-  scale = Math.min(cw / WORLD.w, ch / WORLD.h);
-  ox = (cw - WORLD.w * scale) / 2; oy = (ch - WORLD.h * scale) / 2;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  DPR=LITE?1:Math.min(devicePixelRatio||1,2);
+  const cw=innerWidth,ch=innerHeight;
+  cv.width=Math.round(cw*DPR);cv.height=Math.round(ch*DPR);
+  cv.style.width=cw+'px';cv.style.height=ch+'px';
+  scale=Math.min(cw/WORLD.w,ch/WORLD.h);
+  ox=(cw-WORLD.w*scale)/2;oy=(ch-WORLD.h*scale)/2;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
   refreshControls();
 }
-addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 120));
-
+addEventListener('resize',resize);
+addEventListener('orientationchange',()=>setTimeout(resize,120));
 function toWorld(e){
-  const r = cv.getBoundingClientRect();
-  return { x: (e.clientX - r.left - ox) / scale, y: (e.clientY - r.top - oy) / scale };
+  const r=cv.getBoundingClientRect();
+  return{x:(e.clientX-r.left-ox)/scale,y:(e.clientY-r.top-oy)/scale};
 }
-
-const DT = TUNE.dt, MAX_STEPS = TUNE.maxSteps;
-let acc = 0, last = performance.now();
-let fps = 60, lastSteps = 0;
+const DT=TUNE.dt,MAX_STEPS=TUNE.maxSteps;
+let acc=0,last=performance.now(),clock=0,paused=false;
+let fps=60,lastSteps=0;
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const easeOutCubic=t=>1-Math.pow(1-t,3);
+const easeOutBack=t=>{const c=1.70158;return 1+(c+1)*Math.pow(t-1,3)+c*Math.pow(t-1,2)};
+function pick(a){return a[Math.floor(Math.random()*a.length)]}
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 
 /* ================= 持久化：默认 / 钳制 / 深度合并 ================= */
-let state = null;
-let storageOK = true;
-let migrateNotes = [];
-
+let state=null,storageOK=true,migrateNotes=[];
 function defaults(){
-  const people = {};
-  for (const pid of PIDs){
-    const d = DEFAULT_PEOPLE[pid];
-    people[pid] = {
-      name:d.name, tag:d.tag, favor:TUNE.favorMax, bond:0, cd:0,
-      turned:false, turnKind:null, away:0
-    };
+  const people={};
+  for(const pid of PIDs){
+    const d=DEFAULT_PEOPLE[pid];
+    people[pid]={name:d.name,tag:d.tag,favor:TUNE.favorMax,bond:0,cd:0,
+      turned:false,turnKind:null,away:0,linkReason:''};
   }
-  return { v:1, round:0, people:people, log:[] };
+  return{v:1,round:0,people:people,log:[],softEndingShown:false,linkHits:{},giftLog:[]};
 }
-function clampInt(x, lo, hi, def){
-  return Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : def;
-}
+function clampInt(x,lo,hi,def){return Number.isFinite(x)?Math.max(lo,Math.min(hi,Math.round(x))):def}
 function migrate(raw){
-  const base = defaults(), notes = [];
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)){
-    notes.push('无有效存档 → 默认值');
-    return { state:base, notes:notes };
+  const base=defaults(),notes=[];
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)){
+    notes.push('无有效存档 → 默认值');return{state:base,notes:notes};
   }
-  if (raw.v !== 1) notes.push('v 缺失/损坏(' + String(raw.v) + ') → 迁移 v1');
-  base.round = clampInt(raw.round, 0, 1000000000, 0);
-  if (Array.isArray(raw.log)){
-    base.log = raw.log.slice(-TUNE.logKeep).filter(e=>e && typeof e==='object').map(e=>({
-      t: clampInt(e.t, 0, 9007199254740991, Date.now()),
-      pid: typeof e.pid==='string' ? e.pid.slice(0,24) : '',
-      choice: typeof e.choice==='string' ? e.choice.slice(0,12) : '',
-      dFavor: clampInt(e.dFavor, -5, 5, 0),
-      dCd: clampInt(e.dCd, -3, 3, 0)
+  if(raw.v!==1)notes.push('v 缺失/损坏('+String(raw.v)+') → 迁移 v1');
+  base.round=clampInt(raw.round,0,1000000000,0);
+  if(Array.isArray(raw.log)){
+    base.log=raw.log.slice(-TUNE.logKeep).filter(e=>e&&typeof e==='object').map(e=>({
+      t:clampInt(e.t,0,9007199254740991,Date.now()),
+      pid:typeof e.pid==='string'?e.pid.slice(0,24):'',
+      choice:typeof e.choice==='string'?e.choice.slice(0,12):'',
+      dFavor:clampInt(e.dFavor,-5,5,0),
+      dCd:clampInt(e.dCd,-3,3,0)
     }));
-  } else if ('log' in raw){ notes.push('log 损坏 → 清空'); }
-  const rp = (raw.people && typeof raw.people==='object' && !Array.isArray(raw.people)) ? raw.people : {};
-  for (const pid of PIDs){
-    const src = rp[pid];
-    if (!src || typeof src !== 'object' || Array.isArray(src)){
-      notes.push(pid + ' 缺失 → 补默认');
-      continue;
-    }
-    const p = base.people[pid];
-    if (typeof src.name==='string' && src.name.trim()) p.name = src.name.trim().slice(0,12);
-    else notes.push(pid + '.name 非法 → 默认');
-    if (typeof src.tag==='string' && src.tag.trim()) p.tag = src.tag.trim().slice(0,8);
-    else notes.push(pid + '.tag 非法 → 默认');
-    p.favor = clampInt(src.favor, 0, TUNE.favorMax, TUNE.favorMax);
-    p.bond  = clampInt(src.bond, 0, TUNE.bondMax, 0);
-    p.cd    = clampInt(src.cd, 0, TUNE.cdMax, 0);
-    p.turned = src.turned === true || p.cd >= TUNE.cdMax || p.favor <= 0;
-    p.turnKind = p.turned ? (src.turnKind === 'disappear' ? 'disappear' : 'cold') : null;
-    p.away = p.turned && p.turnKind === 'disappear' ? clampInt(src.away, 0, 99, TUNE.disappearRounds) : 0;
+  }else if('log'in raw){notes.push('log 损坏 → 清空')}
+  if(typeof raw.softEndingShown==='boolean')base.softEndingShown=raw.softEndingShown;
+  if(raw.linkHits&&typeof raw.linkHits==='object'&&!Array.isArray(raw.linkHits)){
+    for(const pid of PIDs)base.linkHits[pid]=clampInt(raw.linkHits[pid],0,99,0);
   }
-  return { state:base, notes:notes };
+  if(Array.isArray(raw.giftLog)){
+    base.giftLog=raw.giftLog.slice(-20).filter(e=>e&&typeof e==='object').map(e=>({
+      t:clampInt(e.t,0,9007199254740991,Date.now()),
+      pid:typeof e.pid==='string'?e.pid.slice(0,24):'',
+      type:e.type==='favor'?'favor':'skip'
+    }));
+  }
+  const rp=(raw.people&&typeof raw.people==='object'&&!Array.isArray(raw.people))?raw.people:{};
+  for(const pid of PIDs){
+    const src=rp[pid];
+    if(!src||typeof src!=='object'||Array.isArray(src)){notes.push(pid+' 缺失 → 补默认');continue}
+    const p=base.people[pid];
+    if(typeof src.name==='string'&&src.name.trim())p.name=src.name.trim().slice(0,12);
+    else notes.push(pid+'.name 非法 → 默认');
+    if(typeof src.tag==='string'&&src.tag.trim())p.tag=src.tag.trim().slice(0,8);
+    else notes.push(pid+'.tag 非法 → 默认');
+    p.favor=clampInt(src.favor,0,TUNE.favorMax,TUNE.favorMax);
+    p.bond=clampInt(src.bond,0,TUNE.bondMax,0);
+    p.cd=clampInt(src.cd,0,TUNE.cdMax,0);
+    p.turned=src.turned===true||p.cd>=TUNE.cdMax||p.favor<=0;
+    p.turnKind=p.turned?(src.turnKind==='disappear'?'disappear':'cold'):null;
+    p.away=p.turned&&p.turnKind==='disappear'?clampInt(src.away,0,99,TUNE.disappearRounds):0;
+    p.linkReason=typeof src.linkReason==='string'?src.linkReason.slice(0,24):'';
+  }
+  return{state:base,notes:notes};
 }
 function loadState(){
-  let raw = null;
+  let raw=null;
   try{
-    const ls = window.localStorage;
-    if (!ls) throw new Error('localStorage unavailable');
-    raw = ls.getItem(KEY);
-  }catch(e){
-    storageOK = false;
-    return { state:defaults(), notes:['读取失败 → 内存态（刷新会丢失）'] };
-  }
-  if (raw == null) return { state:defaults(), notes:['首次进入 → 默认值'] };
-  let obj = null;
-  try{ obj = JSON.parse(raw); }
-  catch(e){ return { state:defaults(), notes:['存档 JSON 损坏 → 默认值'] }; }
+    const ls=window.localStorage;
+    if(!ls)throw new Error('localStorage unavailable');
+    raw=ls.getItem(KEY);
+  }catch(e){storageOK=false;return{state:defaults(),notes:['读取失败 → 内存态（刷新会丢失）']}}
+  if(raw==null)return{state:defaults(),notes:['首次进入 → 默认值']};
+  let obj=null;
+  try{obj=JSON.parse(raw)}catch(e){return{state:defaults(),notes:['存档 JSON 损坏 → 默认值']}}
   return migrate(obj);
 }
 function save(){
-  if (!storageOK) return;
-  try{ localStorage.setItem(KEY, JSON.stringify(state)); }
-  catch(e){ storageOK = false; refreshBanner(); }
+  if(!storageOK)return;
+  try{localStorage.setItem(KEY,JSON.stringify(state))}
+  catch(e){storageOK=false;refreshBanner()}
 }
 function refreshBanner(){
-  if (storageOK) bannerEl.classList.remove('on');
-  else bannerEl.classList.add('on');
+  if(storageOK)bannerEl.classList.remove('on');else bannerEl.classList.add('on');
 }
 
-/* ================= 局内状态 ================= */
-let view = 'ledger';                     // ledger | request | summary
-let roundQueue = [], roundIdx = 0, curPid = null, curText = '';
-let reqLeft = 0, changes = [], toastLeft = 0, paused = false;
+/* ================= 局内状态与动效池 ================= */
+let view='ledger',page=1;
+let roundQueue=[],roundIdx=0,curPid=null,curText='',reqLeft=0,changes=[];
+let toastLeft=0,tearConfirm=false,noteT0=0,noteAnim=null;
+let gift=null,flip=null;
+let turnAnims=[],favorAnims=[],cdAnims=[],bondAnims=[],flecks=[];
+let lastDbg='';
 
-function pick(a){ return a[Math.floor(Math.random()*a.length)]; }
-function clamp(x,a,b){ return Math.max(a,Math.min(b,x)); }
+function addFlecks(x,y,n){
+  if(REDUCED)return;
+  const rnd=mulberry32((x*131+y*17+clock)|0);
+  for(let i=0;i<n;i++){
+    const a=rnd()*Math.PI*2,sp=50+rnd()*110;
+    flecks.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-40,t:0,life:420+rnd()*220,r:rnd()*1.7+.6});
+  }
+  if(flecks.length>24)flecks.splice(0,flecks.length-24);
+}
+function rowIndex(pid){return PIDs.indexOf(pid)}
+
+/* 转折不可逆：条件 cd>=3 || favor<=0 不变；关联传播每局每人最多一次 */
+function maybeTurn(pid,reason){
+  const p=state.people[pid];
+  if(!p||p.turned)return false;
+  if(!(p.cd>=TUNE.cdMax||p.favor<=0))return false;
+  p.turned=true;
+  p.turnKind=Math.random()<0.5?'cold':'disappear';
+  p.away=p.turnKind==='disappear'?TUNE.disappearRounds:0;
+  p.linkReason=reason||'';
+  turnAnims.push({pid:pid,t0:clock});
+  addFlecks(352,72+rowIndex(pid)*88+44,8);
+  for(const L of LINKS){
+    let other=null;
+    if(L.a===pid)other=L.b;else if(L.b===pid)other=L.a;
+    if(!other||state.linkHits[other])continue;
+    const op=state.people[other];
+    if(op.turned)continue;
+    state.linkHits[other]=1;
+    op.cd=Math.min(TUNE.cdMax,op.cd+1);
+    const why='因为'+p.name+'的事';
+    op.linkReason=why;
+    cdAnims.push({pid:other,t0:clock});
+    if(op.cd>=TUNE.cdMax||op.favor<=0)maybeTurn(other,why);
+  }
+  return true;
+}
 
 function buildCandidates(seen){
-  // 主池：未转折 + cd<3 + 本局未出现 + 不在消失期
-  let pool = PIDs.filter(pid=>{
-    const p = state.people[pid];
-    return !p.turned && p.cd < TUNE.cdMax && seen.indexOf(pid)<0 && p.away<=0;
+  let pool=PIDs.filter(pid=>{
+    const p=state.people[pid];
+    return !p.turned&&p.cd<TUNE.cdMax&&seen.indexOf(pid)<0&&p.away<=0;
   });
-  if (!pool.length){
-    // 兜底：已转折者以冷淡请求池回归，保证永不出空池
-    pool = PIDs.filter(pid=>{
-      const p = state.people[pid];
-      return p.turned && seen.indexOf(pid)<0 && p.away<=0;
+  if(!pool.length){
+    pool=PIDs.filter(pid=>{
+      const p=state.people[pid];
+      return p.turned&&seen.indexOf(pid)<0&&p.away<=0;
     });
   }
-  if (!pool.length) pool = PIDs.filter(pid=>seen.indexOf(pid)<0);
-  if (!pool.length) pool = PIDs.slice();
+  if(!pool.length)pool=PIDs.filter(pid=>seen.indexOf(pid)<0);
+  if(!pool.length)pool=PIDs.slice();
   return pool;
 }
-
+function maybeGift(forcePid){
+  let pid=forcePid||null;
+  if(!pid){
+    const elig=PIDs.filter(id=>{
+      const p=state.people[id];
+      return !p.turned&&p.favor>=4&&p.cd===0;
+    });
+    if(!elig.length||Math.random()>=0.2)return null;
+    pid=pick(elig);
+  }
+  const p=state.people[pid];
+  if(!p)return null;
+  let type=(p.favor<TUNE.favorMax&&Math.random()<0.5)?'favor':'skip';
+  if(type==='skip'&&roundQueue.length<=1)type='favor';
+  if(type==='favor'){
+    p.favor=Math.min(TUNE.favorMax,p.favor+1);
+    favorAnims.push({pid:pid,t0:clock,dir:1});
+  }else{
+    roundQueue.splice(Math.floor(Math.random()*roundQueue.length),1);
+  }
+  gift={pid:pid,type:type,text:type==='favor'?'人情 +1':'本局少一次请求',until:clock+2600};
+  state.giftLog.push({t:Date.now(),pid:pid,type:type});
+  if(state.giftLog.length>20)state.giftLog.shift();
+  return gift;
+}
 function startRound(){
   state.round++;
-  const seen = [], usedReq = {};
-  roundQueue = [];
-  // 先按本轮开始时的 away 状态建池，再递减消失计数 → 真正跳过 3 局
-  for (let i=0;i<TUNE.requestsPerRound;i++){
-    const pool = buildCandidates(seen);
-    if (!pool.length) break;
-    const pid = pick(pool);
+  state.linkHits={};
+  const seen=[],usedReq={};
+  roundQueue=[];
+  for(let i=0;i<TUNE.requestsPerRound;i++){
+    const pool=buildCandidates(seen);
+    if(!pool.length)break;
+    const pid=pick(pool);
     seen.push(pid);
-    const p = state.people[pid];
-    const reqs = p.turned ? COLD_POOL : DEFAULT_PEOPLE[pid].pool;
-    const u = usedReq[pid] || [];
-    let avail = reqs.filter(r=>u.indexOf(r)<0);
-    if (!avail.length) avail = reqs;
-    const text = pick(avail);
-    usedReq[pid] = u.concat([text]);
-    roundQueue.push({ pid:pid, text:text });
+    const p=state.people[pid];
+    const reqs=p.turned?COLD_POOL:DEFAULT_PEOPLE[pid].pool;
+    const u=usedReq[pid]||[];
+    let avail=reqs.filter(r=>u.indexOf(r)<0);
+    if(!avail.length)avail=reqs;
+    const text=pick(avail);
+    usedReq[pid]=u.concat([text]);
+    roundQueue.push({pid:pid,text:text});
   }
-  for (const pid of PIDs){
-    const p = state.people[pid];
-    if (p.turned && p.turnKind==='disappear' && p.away>0) p.away--;
+  for(const pid of PIDs){
+    const p=state.people[pid];
+    if(p.turned&&p.turnKind==='disappear'&&p.away>0)p.away--;
   }
-  roundIdx = 0; changes = [];
+  roundIdx=0;changes=[];page=1;
+  maybeGift();
   beginRequest();
   save();
 }
 function beginRequest(){
-  const q = roundQueue[roundIdx];
-  curPid = q ? q.pid : null;
-  curText = q ? q.text : '';
-  reqLeft = TUNE.requestSeconds;
-  view = 'request';
-  refreshControls();
+  if(roundIdx>=roundQueue.length){endRound();return}
+  const q=roundQueue[roundIdx];
+  curPid=q?q.pid:null;curText=q?q.text:'';
+  reqLeft=TUNE.requestSeconds;noteT0=clock;noteAnim=null;
+  view='request';refreshControls();
+}
+function endRound(){
+  if(state.round===10&&!state.softEndingShown){
+    state.softEndingShown=true;view='ending';save();refreshControls();return;
+  }
+  view='summary';curPid=null;save();refreshControls();
 }
 function nextRequest(){
   roundIdx++;
-  if (roundIdx >= roundQueue.length){ view = 'summary'; curPid = null; refreshControls(); save(); }
-  else beginRequest();
+  if(roundIdx>=roundQueue.length){endRound();return}
+  beginRequest();
 }
-
-function applyChoice(pid, choice, timedOut){
-  const p = state.people[pid];
-  if (!p) return null;
-  const f0=p.favor, b0=p.bond, c0=p.cd;
-  if (choice === 'help'){
-    if (!p.turned) p.favor = Math.max(0, p.favor-1);   // 转折后 favor 不再回升（也不再下降）
-    p.bond = Math.min(TUNE.bondMax, p.bond+1);
-    p.cd = Math.max(0, p.cd-1);
-  } else if (choice === 'polite'){
-    p.cd = Math.min(TUNE.cdMax, p.cd+1);               // bond 不变
-  } else if (choice === 'refuse'){
-    p.cd = Math.min(TUNE.cdMax, p.cd+2);
-    p.bond = Math.max(0, p.bond-1);
+function applyChoice(pid,choice,timedOut){
+  const p=state.people[pid];
+  if(!p)return null;
+  const f0=p.favor,b0=p.bond,c0=p.cd;
+  if(choice==='help'){
+    if(!p.turned)p.favor=Math.max(0,p.favor-1);
+    p.bond=Math.min(TUNE.bondMax,p.bond+1);
+    p.cd=Math.max(0,p.cd-1);
+    favorAnims.push({pid:pid,t0:clock,dir:-1});
+  }else if(choice==='polite'){
+    p.cd=Math.min(TUNE.cdMax,p.cd+1);
+  }else if(choice==='refuse'){
+    p.cd=Math.min(TUNE.cdMax,p.cd+2);
+    p.bond=Math.max(0,p.bond-1);
+    cdAnims.push({pid:pid,t0:clock});
   }
-  let turnedNow = false;
-  if (!p.turned && (p.cd >= TUNE.cdMax || p.favor <= 0)){
-    p.turned = true;
-    p.turnKind = Math.random() < 0.5 ? 'cold' : 'disappear';   // 转折瞬间随机且持久化
-    p.away = p.turnKind === 'disappear' ? TUNE.disappearRounds : 0;
-    turnedNow = true;
-  }
-  const dFavor = p.favor-f0, dBond = p.bond-b0, dCd = p.cd-c0;
-  state.log.push({ t:Date.now(), pid:pid, choice:choice, dFavor:dFavor, dCd:dCd });
-  if (state.log.length > TUNE.logKeep) state.log.shift();
-  changes.push({ pid:pid, choice:choice, dFavor:dFavor, dBond:dBond, dCd:dCd,
-                 turnedNow:turnedNow, timedOut:!!timedOut });
+  if(p.bond!==b0)bondAnims.push({pid:pid,from:b0,to:p.bond,t0:clock});
+  const turnedNow=maybeTurn(pid,null);
+  const dFavor=p.favor-f0,dBond=p.bond-b0,dCd=p.cd-c0;
+  state.log.push({t:Date.now(),pid:pid,choice:choice,dFavor:dFavor,dCd:dCd});
+  if(state.log.length>TUNE.logKeep)state.log.shift();
+  changes.push({pid:pid,choice:choice,dFavor:dFavor,dBond:dBond,dCd:dCd,
+    turnedNow:turnedNow,timedOut:!!timedOut});
   save();
-  return { pid:pid, choice:choice, dFavor:dFavor, dBond:dBond, dCd:dCd, turnedNow:turnedNow };
+  return{pid:pid,choice:choice,dFavor:dFavor,dBond:dBond,dCd:dCd,turnedNow:turnedNow};
 }
-
 function choose(choice){
-  if (view !== 'request' || !curPid) return false;
-  if (['help','polite','refuse'].indexOf(choice) < 0) return false;
-  applyChoice(curPid, choice, false);
-  nextRequest();
-  return true;
+  if(view!=='request'||!curPid)return false;
+  if(['help','polite','refuse'].indexOf(choice)<0)return false;
+  applyChoice(curPid,choice,false);nextRequest();return true;
 }
 function forceTurn(pid){
-  if (typeof pid === 'number') pid = PIDs[pid];
-  const p = state.people[pid];
-  if (!p) return false;
-  if (!p.turned){
-    p.turned = true;
-    p.turnKind = Math.random() < 0.5 ? 'cold' : 'disappear';
-    p.away = p.turnKind === 'disappear' ? TUNE.disappearRounds : 0;
-    save();
-  }
-  return true;
+  if(typeof pid==='number')pid=PIDs[pid];
+  const p=state.people[pid];
+  if(!p)return false;
+  if(p.turned)return true;
+  // 走真实转折路径（maybeTurn）而不是直接置位：这样关联传播、linkHits 去重、
+  // 转折动效都与实际玩法一致，验收断言才有意义。
+  p.cd=TUNE.cdMax;
+  const r=maybeTurn(pid,'debug');
+  if(r)save();   // 与 applyChoice 一致：转折后立即落盘，否则刷新即丢
+  return r;
 }
 function resetAll(){
-  state = defaults();
-  view = 'ledger'; roundQueue = []; roundIdx = 0; curPid = null; curText = '';
-  reqLeft = 0; changes = []; toastLeft = 0;
-  try{ localStorage.setItem(KEY, JSON.stringify(state)); storageOK = true; }
-  catch(e){ storageOK = false; }
-  refreshBanner(); refreshControls();
+  state=defaults();
+  view='ledger';page=1;roundQueue=[];roundIdx=0;curPid=null;curText='';
+  reqLeft=0;changes=[];toastLeft=0;gift=null;flip=null;tearConfirm=false;
+  noteAnim=null;turnAnims=[];favorAnims=[];cdAnims=[];bondAnims=[];flecks=[];
+  try{localStorage.setItem(KEY,JSON.stringify(state));storageOK=true}
+  catch(e){storageOK=false}
+  refreshBanner();refreshControls();
+}
+function turnPage(dir){
+  if(view!=='ledger'||flip)return;
+  page=dir>0?2:1;
+  flip={t:0,dir:dir};
+  refreshControls();
 }
 
 function step(dt){
-  if (toastLeft > 0) toastLeft = Math.max(0, toastLeft-dt);
-  if (paused) return;
-  if (view === 'request' && curPid){
-    reqLeft -= dt;
-    if (reqLeft <= 0){
-      reqLeft = 0;
-      applyChoice(curPid, 'polite', true);       // 超时 → 委婉拒绝
-      toastLeft = 1.4;
-      toastEl.classList.add('on');
+  clock+=dt*1000;
+  if(toastLeft>0)toastLeft=Math.max(0,toastLeft-dt);
+  if(paused)return;
+  if(view==='request'&&curPid){
+    reqLeft-=dt;
+    if(reqLeft<=0){
+      reqLeft=0;noteAnim={t0:clock,type:'timeout'};
+      applyChoice(curPid,'polite',true);
+      toastLeft=1.6;toastEl.classList.add('on');
       nextRequest();
     }
   }
+  if(gift&&clock>gift.until)gift=null;
+  if(flip){flip.t+=dt*1000;if(flip.t>=420)flip=null}
+  const live=(arr,ms)=>{for(let i=arr.length-1;i>=0;i--)if(clock-arr[i].t0>ms)arr.splice(i,1)};
+  live(turnAnims,900);live(favorAnims,260);live(cdAnims,260);live(bondAnims,420);
+  for(let i=flecks.length-1;i>=0;i--){
+    const p=flecks[i];p.t+=dt*1000;
+    p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=260*dt;
+    if(p.t>=p.life)flecks.splice(i,1);
+  }
+  if(DEBUG)updateDebug();
 }
 
 /* ================= 输入 ================= */
-btnHelp.addEventListener('click', ()=>choose('help'));
-btnPolite.addEventListener('click', ()=>choose('polite'));
-btnRefuse.addEventListener('click', ()=>choose('refuse'));
-btnStart.addEventListener('click', startRound);
-btnBack.addEventListener('click', ()=>{ view='ledger'; refreshControls(); });
-cv.addEventListener('touchstart', e=>e.preventDefault(), {passive:false});
-cv.addEventListener('touchmove',  e=>e.preventDefault(), {passive:false});
-window.addEventListener('pointerup', ()=>{});
-window.addEventListener('pointercancel', ()=>{});
-document.addEventListener('visibilitychange', ()=>{
-  if (document.hidden){ paused = true; acc = 0; }
-  else { paused = false; last = performance.now(); }
+btnHelp.addEventListener('click',()=>choose('help'));
+btnPolite.addEventListener('click',()=>choose('polite'));
+btnRefuse.addEventListener('click',()=>choose('refuse'));
+btnStart.addEventListener('click',startRound);
+btnBack.addEventListener('click',()=>{view='ledger';page=1;refreshControls()});
+btnSettings.addEventListener('click',e=>{
+  e.stopPropagation();tearConfirm=false;tearPanel.classList.toggle('on');refreshControls();
+});
+btnTear.addEventListener('click',e=>{
+  e.stopPropagation();
+  if(!tearConfirm){tearConfirm=true;btnTear.textContent='确认撕掉？';return}
+  resetAll();tearPanel.classList.remove('on');
+});
+cv.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  if(tearPanel.classList.contains('on')){tearPanel.classList.remove('on');tearConfirm=false;return}
+  const p=toWorld(e);
+  if(view==='ledger'){
+    if(p.x>=262&&p.x<=308&&p.y>=14&&p.y<=48){turnPage(-1);return}
+    if(p.x>=312&&p.x<=358&&p.y>=14&&p.y<=48){turnPage(1);return}
+  }
+});
+cv.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
+cv.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+addEventListener('keydown',e=>{
+  if(view==='request'){
+    if(e.key==='1')choose('help');
+    else if(e.key==='2')choose('polite');
+    else if(e.key==='3')choose('refuse');
+  }else if(view==='ledger'){
+    if(e.key==='Enter'||e.key===' ')startRound();
+    else if(e.key==='ArrowLeft')turnPage(-1);
+    else if(e.key==='ArrowRight')turnPage(1);
+  }else if(e.key==='Enter'||e.key===' '){view='ledger';page=1;refreshControls()}
+});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){paused=true;acc=0}
+  else{paused=false;last=performance.now()}
 });
 
-function place(el, x, y, w, h){
-  el.style.left = (ox + x*scale) + 'px';
-  el.style.top = (oy + y*scale) + 'px';
-  el.style.width = (w*scale) + 'px';
-  el.style.height = (h*scale) + 'px';
-  el.style.minHeight = '44px';
+function place(el,x,y,w,h){
+  el.style.left=(ox+x*scale)+'px';el.style.top=(oy+y*scale)+'px';
+  el.style.width=(w*scale)+'px';el.style.height=(h*scale)+'px';
+  el.style.fontSize=Math.max(10,15*scale)+'px';
 }
 function refreshControls(){
-  if (view === 'request'){
-    place(btnHelp,   12, 556, 118, 54);
-    place(btnPolite, 141, 556, 118, 54);
-    place(btnRefuse, 270, 556, 118, 54);
-    btnHelp.classList.add('on'); btnPolite.classList.add('on'); btnRefuse.classList.add('on');
-    btnStart.classList.remove('on'); btnBack.classList.remove('on');
-  } else if (view === 'ledger'){
-    place(btnStart, 100, 592, 200, 52);
-    btnStart.classList.add('on');
-    btnHelp.classList.remove('on'); btnPolite.classList.remove('on');
-    btnRefuse.classList.remove('on'); btnBack.classList.remove('on');
-  } else {
-    place(btnBack, 100, 592, 200, 52);
-    btnBack.classList.add('on');
-    btnHelp.classList.remove('on'); btnPolite.classList.remove('on');
-    btnRefuse.classList.remove('on'); btnStart.classList.remove('on');
+  if(view==='request'){
+    place(btnHelp,52,404,96,44);place(btnPolite,152,404,96,44);place(btnRefuse,252,404,96,44);
+    btnHelp.classList.add('on');btnPolite.classList.add('on');btnRefuse.classList.add('on');
+    btnStart.classList.remove('on');btnBack.classList.remove('on');
+  }else if(view==='ledger'){
+    place(btnStart,120,614,160,50);btnStart.classList.add('on');
+    btnHelp.classList.remove('on');btnPolite.classList.remove('on');btnRefuse.classList.remove('on');
+    btnBack.classList.remove('on');
+  }else{
+    place(btnBack,120,614,160,50);btnBack.classList.add('on');
+    btnHelp.classList.remove('on');btnPolite.classList.remove('on');btnRefuse.classList.remove('on');
+    btnStart.classList.remove('on');
   }
-  toastEl.style.left = (ox + WORLD.w*scale/2) + 'px';
-  toastEl.style.top = (oy + 468*scale) + 'px';
+  place(btnSettings,360,10,32,32);
+  btnSettings.style.fontSize=Math.max(13,17*scale)+'px';
+  tearPanel.style.left=(ox+244*scale)+'px';tearPanel.style.top=(oy+52*scale)+'px';
+  btnTear.style.fontSize=Math.max(10,12*scale)+'px';
+  toastEl.style.left=(ox+WORLD.w*scale/2)+'px';
+  toastEl.style.top=(oy+330*scale)+'px';
 }
 
 /* ================= 渲染 ================= */
-function txt(s, x, y, font, color, align){
-  ctx.font = font; ctx.fillStyle = color;
-  ctx.textAlign = align || 'left'; ctx.textBaseline = 'alphabetic';
-  ctx.fillText(s, x, y);
+function txt(s,x,y,font,color,align){
+  ctx.font=font;ctx.fillStyle=color;
+  ctx.textAlign=align||'left';ctx.textBaseline='alphabetic';ctx.fillText(s,x,y);
 }
-function rr(x,y,w,h,r){
-  ctx.beginPath();
-  ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
-  ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
-  ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
-  ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y); ctx.closePath();
-}
-function badgeColor(p){ return p.turned ? '#ff3b4e' : (p.cd>0 ? '#ffb02e' : '#38d39f'); }
-
-function drawCard(p, x, y){
-  const CW=184, CH=148;
-  rr(x,y,CW,CH,12);
-  ctx.fillStyle = p.turned ? 'rgba(255,59,78,0.075)' : 'rgba(255,255,255,0.045)'; ctx.fill();
-  ctx.lineWidth = p.turned ? 2 : 1;
-  ctx.strokeStyle = p.turned ? '#ff3b4e' : 'rgba(255,255,255,0.14)'; ctx.stroke();
-  txt(p.name, x+14, y+28, '600 17px '+FONT, '#e8edf5');
-  txt(p.tag, x+CW-14, y+27, '11px '+FONT, 'rgba(232,237,245,.48)', 'right');
-  ctx.beginPath(); ctx.moveTo(x+14,y+40); ctx.lineTo(x+CW-14,y+40);
-  ctx.lineWidth=1; ctx.strokeStyle='rgba(255,255,255,.08)'; ctx.stroke();
-
-  txt('人情', x+14, y+66, '12px '+FONT, 'rgba(232,237,245,.62)');
-  const fc = p.favor>=3 ? '#38d39f' : (p.favor>=1 ? '#ffb02e' : '#ff3b4e');
-  for (let i=0;i<TUNE.favorMax;i++){
-    ctx.beginPath(); ctx.arc(x+62+i*22, y+62, 6, 0, Math.PI*2);
-    ctx.fillStyle = i<p.favor ? fc : 'rgba(255,255,255,.10)'; ctx.fill();
+let bgCache=null;
+function buildBg(){
+  const c=document.createElement('canvas');c.width=WORLD.w;c.height=WORLD.h;
+  const g=c.getContext('2d');
+  g.fillStyle=C.paper;g.fillRect(0,0,WORLD.w,WORLD.h);
+  const rnd=mulberry32(1207);
+  for(let y=0;y<WORLD.h;y+=4)for(let x=0;x<WORLD.w;x+=4){
+    g.fillStyle='rgba(120,105,78,'+(0.015+rnd()*0.025).toFixed(3)+')';
+    g.fillRect(x+(rnd()*2|0),y+(rnd()*2|0),1,1);
   }
-  txt('冷却', x+14, y+96, '12px '+FONT, 'rgba(232,237,245,.62)');
-  for (let i=0;i<TUNE.cdMax;i++){
-    rr(x+62+i*28, y+86, 20, 11, 3);
-    ctx.fillStyle = i<p.cd ? '#ff3b4e' : 'rgba(255,255,255,.10)'; ctx.fill();
+  g.fillStyle=C.hi;g.fillRect(0,0,WORLD.w,60);
+  g.fillStyle=C.line;g.fillRect(0,59,WORLD.w,1);
+  g.fillStyle='#B3402F';g.fillRect(0,0,3,60);g.fillRect(6,0,1,60);
+  for(let i=0;i<6;i++){
+    g.fillStyle=C.line;g.fillRect(12,72+i*88+87,376,1);
   }
-  txt('默契 '+p.bond, x+14, y+124, '12px '+FONT, 'rgba(232,237,245,.62)');
-  const badge = p.turned ? '已转折' : (p.cd>0 ? '冷却中' : '正常');
-  const bc = badgeColor(p);
-  ctx.font = '11px '+FONT;
-  const bw = ctx.measureText(badge).width + 16;
-  rr(x+CW-14-bw, y+112, bw, 20, 10);
-  ctx.fillStyle = bc + '22'; ctx.fill();
-  ctx.lineWidth=1; ctx.strokeStyle=bc; ctx.stroke();
-  txt(badge, x+CW-14-bw/2, y+126, '11px '+FONT, bc, 'center');
+  g.fillStyle='rgba(179,64,47,.16)';g.fillRect(16,72,1,528);
+  g.fillStyle='rgba(179,64,47,.08)';g.fillRect(20,72,1,528);
+  return c;
 }
-
-function drawLedger(){
-  txt('人情余额', 16, 88, '600 26px '+FONT, '#e8edf5');
-  txt('第 '+state.round+' 轮', WORLD.w-16, 88, '13px '+FONT, 'rgba(232,237,245,.5)', 'right');
-  const order = PIDs.slice().sort((a,b)=>
-    (state.people[a].turned?1:0) - (state.people[b].turned?1:0));  // 转折卡置底
-  order.forEach((pid,i)=>{
-    const col=i%2, row=Math.floor(i/2);
-    drawCard(state.people[pid], 12+col*196, 112+row*160);
-  });
-  txt(storageOK ? '本地记忆 · 刷新不丢' : '本地记忆 · 刷新会丢失',
-      200, 672, '11px '+FONT, 'rgba(232,237,245,.35)', 'center');
+function drawBg(){if(!bgCache)bgCache=buildBg();ctx.drawImage(bgCache,0,0)}
+function drawCover(){
+  txt('人情账',20,38,'600 21px '+FONT,C.blue);
+  txt('· 第 '+state.round+' 轮',104,38,'13px '+FONT,C.pencil);
+  const a=page===1;
+  txt('账目',286,38,(a?'600 ':'')+'12px '+FONT,a?C.blue:C.pencil);
+  txt('流水',336,38,(!a?'600 ':'')+'12px '+FONT,!a?C.blue:C.pencil);
+  ctx.fillStyle=a?C.red:'transparent';ctx.fillRect(286,43,24,2);
+  ctx.fillStyle=!a?C.red:'transparent';ctx.fillRect(336,43,24,2);
 }
-
-function drawRequest(){
-  if (!curPid) return;
-  const p = state.people[curPid];
-  txt('第 '+state.round+' 轮 · 请求 '+Math.min(roundIdx+1,roundQueue.length)+'/'+roundQueue.length,
-      200, 92, '13px '+FONT, 'rgba(232,237,245,.6)', 'center');
-  txt(p.name, 200, 148, '600 24px '+FONT, '#e8edf5', 'center');
-  txt(p.tag+' · '+(p.turned?'关系已转折':'人情 '+p.favor+'/5'), 200, 172, '12px '+FONT,
-      p.turned ? '#ff6b78' : 'rgba(232,237,245,.5)', 'center');
-
-  const cx=200, cy=300, R=92;
-  ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2);
-  ctx.lineWidth=8; ctx.strokeStyle='rgba(255,255,255,.09)'; ctx.stroke();
-  const ratio = clamp(reqLeft/TUNE.requestSeconds, 0, 1);
-  ctx.beginPath(); ctx.arc(cx,cy,R,-Math.PI/2, -Math.PI/2+Math.PI*2*ratio);
-  ctx.lineWidth=8; ctx.strokeStyle = reqLeft<=3 ? '#ff3b4e' : '#38d39f'; ctx.stroke();
-  txt(reqLeft.toFixed(1), cx, cy+8, '600 42px '+FONT, '#e8edf5', 'center');
-  txt('秒', cx, cy+30, '12px '+FONT, 'rgba(232,237,245,.5)', 'center');
-
-  rr(30,424,340,100,14);
-  ctx.fillStyle='rgba(255,255,255,.055)'; ctx.fill();
-  ctx.lineWidth=1;
-  ctx.strokeStyle = p.turned ? 'rgba(255,59,78,.55)' : 'rgba(255,255,255,.16)'; ctx.stroke();
-  txt('“'+curText+'”', 200, 474, '600 21px '+FONT, '#e8edf5', 'center');
-  txt(p.turned ? '—— 语气冷淡' : '—— 想找你帮个忙', 200, 503, '12px '+FONT,
-      'rgba(232,237,245,.42)', 'center');
+function drawStamp(x,y,text,scale,rot,filled){
+  ctx.save();ctx.translate(x,y);ctx.rotate(rot);ctx.scale(scale,scale);
+  ctx.lineWidth=2;ctx.strokeStyle=C.red;
+  if(filled){ctx.fillStyle=C.red;ctx.fillRect(-31,-14,62,28)}
+  else{ctx.fillStyle='rgba(245,238,220,.86)';ctx.fillRect(-31,-14,62,28)}
+  ctx.strokeRect(-31,-14,62,28);ctx.strokeRect(-28,-11,56,22);
+  ctx.fillStyle=filled?C.paper:C.red;
+  ctx.font='12px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(text,0,1);ctx.restore();
 }
-
-function drawSummary(){
-  txt('本轮账本变动', 200, 96, '600 26px '+FONT, '#e8edf5', 'center');
-  txt('第 '+state.round+' 轮', 200, 124, '13px '+FONT, 'rgba(232,237,245,.5)', 'center');
-  changes.forEach((c,i)=>{
-    const y = 160 + i*140;
-    const p = state.people[c.pid];
-    rr(24,y,352,122,12);
-    ctx.fillStyle = p.turned ? 'rgba(255,59,78,.06)' : 'rgba(255,255,255,.045)'; ctx.fill();
-    ctx.lineWidth=1; ctx.strokeStyle='rgba(255,255,255,.13)'; ctx.stroke();
-    txt(p.name, 44, y+30, '600 17px '+FONT, p.turned ? '#ff8b96' : '#e8edf5');
-    const act = c.choice==='help' ? '帮了他' : (c.timedOut ? '你没回应' :
-                (c.choice==='polite' ? '委婉拒绝' : '没有帮'));
-    txt(act, 356, y+30, '13px '+FONT, c.timedOut ? '#ff8b96' : 'rgba(232,237,245,.55)', 'right');
-    const parts=[];
-    if (c.dFavor) parts.push('人情 '+(c.dFavor>0?'+':'')+c.dFavor);
-    if (c.dBond)  parts.push('默契 '+(c.dBond>0?'+':'')+c.dBond);
-    if (c.dCd)    parts.push('冷却 '+(c.dCd>0?'+':'')+c.dCd);
-    txt(parts.join('   ')||'无变化', 44, y+60, '13px '+FONT,
-        c.dFavor<0 ? '#ffb02e' : '#38d39f');
-    if (c.turnedNow) txt('关系转折', 356, y+60, '12px '+FONT, '#ff3b4e', 'right');
-    txt('当前：人情 '+p.favor+'/5 · 冷却 '+p.cd+'/3'+(p.turned?' · 已转折':''),
-        44, y+88, '11px '+FONT, 'rgba(232,237,245,.42)');
-    if (p.turned) txt(p.turnKind==='disappear'?'冷淡 · 疏远中':'冷淡型请求',
-        356, y+106, '11px '+FONT, 'rgba(255,139,150,.7)', 'right');
-  });
-  txt(storageOK ? '本地记忆 · 刷新不丢' : '本地记忆 · 刷新会丢失',
-      200, 672, '11px '+FONT, 'rgba(232,237,245,.35)', 'center');
-}
-
-function render(){
-  ctx.save();
-  ctx.fillStyle = '#0b0d12';
-  ctx.fillRect(0,0,innerWidth,innerHeight);
-  ctx.translate(ox, oy);
-  ctx.scale(scale, scale);
-  ctx.fillStyle = '#0b0d12';
-  ctx.fillRect(0,0,WORLD.w,WORLD.h);
-  if (view==='ledger') drawLedger();
-  else if (view==='request') drawRequest();
-  else drawSummary();
-
-  if (toastLeft > 0) toastEl.classList.add('on');
-  else toastEl.classList.remove('on');
-
-  if (DEBUG){
-    const turned = PIDs.filter(pid=>state.people[pid].turned).length;
-    dbgEl.textContent =
-      'view=' + view + '  round=' + state.round + '\n' +
-      'storage=' + (storageOK?'ok':'memory-fallback') + '  changes=' + changes.length + '\n' +
-      (curPid ? 'pid=' + curPid + '  left=' + reqLeft.toFixed(2) + '  i=' + (roundIdx+1) + '/' + roundQueue.length : 'pid=-') + '\n' +
-      'turned=' + turned + '/6  log=' + state.log.length + '\n' +
-      'fps=' + fps.toFixed(0) + '  steps=' + lastSteps + '\n' +
-      (migrateNotes.length ? 'migrate: ' + migrateNotes.slice(0,2).join(' | ') : 'migrate: -');
+function animAt(arr,pid){for(const a of arr)if(a.pid===pid)return a;return null}
+function drawRow(p,pid,y,i){
+  const ta=animAt(turnAnims,pid),fa=animAt(favorAnims,pid);
+  const da=animAt(cdAnims,pid),ba=animAt(bondAnims,pid);
+  const tp=ta?clamp((clock-ta.t0)/420,0,1):1;
+  let sx=0;
+  if(ta&&tp<1&&!REDUCED)sx=Math.sin((clock-ta.t0)/16)*3*(1-tp);
+  if(da&&!REDUCED)sx+=Math.sin((clock-da.t0)/22)*2*(1-clamp((clock-da.t0)/180,0,1));
+  ctx.save();ctx.translate(sx,0);
+  if(p.turned){
+    ctx.fillStyle='rgba(179,64,47,.075)';ctx.fillRect(12,y+2,376,84);
+  }
+  txt(p.name,24,y+32,'19px '+FONT,p.turned?C.pencil:C.blue);
+  txt(p.tag,24,y+54,'11px '+FONT,C.pencil);
+  if(p.linkReason)txt(p.linkReason,24,y+76,'11px '+FONT,C.pencil);
+  txt('人情',132,y+35,'11px '+FONT,C.pencil);
+  const fProg=fa?clamp((clock-fa.t0)/180,0,1):1;
+  const vis=p.favor+(fa&&fa.dir===-1?(1-fProg):0);
+  for(let k=0;k<TUNE.favorMax;k++){
+    const bx=176+k*22,by=y+20;
+    ctx.lineWidth=1.2;ctx.strokeStyle=C.blue;
+    ctx.strokeRect(bx+.5,by+.5,13,13);
+    const on=k<vis;
+    if(on){
+      ctx.globalAlpha=(fa&&fa.dir===-1&&k===vis-1&&fProg<1)?1-fProg:1;
+      ctx.fillStyle=C.blue;ctx.fillRect(bx+1.5,by+1.5,12,12);ctx.globalAlpha=1;
+    }
+  }
+  txt('冷却',132,y+69,'11px '+FONT,C.pencil);
+  const cdProg=da?clamp((clock-da.t0)/180,0,1):1;
+  const cdVis=p.cd+(da?cdProg:0);
+  for(let k=0;k<TUNE.cdMax;k++){
+    const bx=176+k*22,by=y+54;
+    ctx.lineWidth=1.2;ctx.strokeStyle=C.red;ctx.strokeRect(bx+.5,by+.5,13,12);
+    if(k<cdVis){
+      ctx.globalAlpha=(da&&k===cdVis-1&&cdProg<1)?cdProg:1;
+      ctx.fillStyle=C.red;ctx.fillRect(bx+1.5,by+1.5,12,11);ctx.globalAlpha=1;
+    }
+  }
+  let bond=p.bond;
+  if(ba)bond=Math.round(lerp(ba.from,ba.to,easeOutCubic(clamp((clock-ba.t0)/360,0,1))));
+  txt('默契 '+bond,252,y+69,'11px '+MONO,C.pencil);
+  if(p.turned){
+    const lineProg=ta?clamp((clock-ta.t0)/320,0,1):1;
+    ctx.strokeStyle=C.red;ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(20,y+74);ctx.lineTo(20+360*lineProg,y+16);ctx.stroke();
+    const sc=ta?1+0.6*(1-easeOutBack(tp)):1;
+    drawStamp(346,y+46,'已转折',sc,-6*Math.PI/180,true);
+  }else if(p.cd>0){
+    ctx.globalAlpha=.82;
+    drawStamp(346,y+46,'冷却',1,-6*Math.PI/180,false);
+    ctx.globalAlpha=1;
   }
   ctx.restore();
 }
-
+function drawLedger(){
+  drawBg();drawCover();
+  const order=PIDs.slice().sort((a,b)=>
+    (state.people[a].turned?1:0)-(state.people[b].turned?1:0));
+  order.forEach((pid,i)=>{
+    const p=state.people[pid];
+    drawRow(p,pid,72+i*88,i);
+  });
+  txt(storageOK?'本地账本 · 刷新不丢':'本地账本 · 刷新会丢失',
+    200,676,'11px '+FONT,C.pencil,'center');
+}
+function drawLogPage(){
+  drawBg();drawCover();
+  txt('流水',20,94,'600 19px '+FONT,C.blue);
+  const logs=state.log.slice(-20).reverse();
+  if(!logs.length)txt('还没有往来',200,240,'14px '+FONT,C.pencil,'center');
+  logs.forEach((e,i)=>{
+    const y=118+i*24;
+    if(i%2===0){ctx.fillStyle='rgba(232,217,181,.45)';ctx.fillRect(16,y-16,368,23)}
+    const d=new Date(e.t);
+    const ts=String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+
+      ' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+    txt(ts,22,y,'11px '+MONO,C.pencil);
+    const p=state.people[e.pid];
+    txt(p?p.name:e.pid,112,y,'12px '+FONT,C.blue);
+    const act=e.choice==='help'?'帮了他':(e.choice==='polite'?'委婉拒绝':'没有帮');
+    txt(act,182,y,'12px '+FONT,C.pencil);
+    const delta=(e.dFavor?'人情 '+(e.dFavor>0?'+':'')+e.dFavor:'')+
+      (e.dCd?'  冷却 '+(e.dCd>0?'+':'')+e.dCd:'');
+    txt(delta,378,y,'11px '+MONO,e.dFavor<0?C.red:C.blue,'right');
+  });
+  txt('最近 '+logs.length+' 条',200,676,'11px '+FONT,C.pencil,'center');
+}
+function drawNote(){
+  ctx.fillStyle='rgba(239,230,210,.74)';ctx.fillRect(0,60,WORLD.w,560);
+  const slide=easeOutCubic(clamp((clock-noteT0)/260,0,1));
+  const nx=40+(1-slide)*360,ny=180;
+  const p=state.people[curPid];
+  let shakeX=0;
+  if(noteAnim&&noteAnim.type==='timeout'){
+    const q=clamp((clock-noteAnim.t0)/420,0,1);
+    if(!REDUCED)shakeX=Math.sin(q*30)*4*(1-q);
+  }
+  ctx.save();ctx.translate(nx+shakeX,ny);
+  ctx.translate(160,150);ctx.rotate(1.2*Math.PI/180);ctx.translate(-160,-150);
+  ctx.fillStyle='rgba(80,60,30,.17)';ctx.fillRect(9,9,320,300);
+  ctx.fillStyle=noteAnim&&noteAnim.type==='timeout'?C.hi:'#F5EEDC';
+  ctx.fillRect(0,0,320,300);
+  ctx.lineWidth=1;ctx.strokeStyle=C.line;ctx.strokeRect(.5,.5,319,299);
+  ctx.fillStyle=C.red;ctx.fillRect(0,0,320,4);
+  const ratio=clamp(reqLeft/TUNE.requestSeconds,0,1);
+  ctx.fillStyle=reqLeft<=3?C.red:C.blue;ctx.fillRect(0,0,320*ratio,4);
+  txt('第 '+state.round+' 轮 · 请求 '+Math.min(roundIdx+1,roundQueue.length)+'/'+roundQueue.length,
+    160,36,'11px '+FONT,C.pencil,'center');
+  txt(p.name,160,86,'600 28px '+FONT,C.blue,'center');
+  txt(p.tag+' · '+(p.turned?'关系已转折':'人情 '+p.favor+'/5'),160,112,'11px '+FONT,
+    p.turned?C.red:C.pencil,'center');
+  txt('“'+curText+'”',160,182,'20px '+HAND,C.blue,'center');
+  txt(p.turned?'—— 语气冷淡':'—— 想找你帮个忙',160,226,'12px '+FONT,C.pencil,'center');
+  ctx.restore();
+}
+function drawGiftSlip(){
+  if(!gift)return;
+  const a=clamp((gift.until-clock)/400,0,1);
+  const p=state.people[gift.pid];
+  ctx.save();ctx.globalAlpha=a;
+  ctx.fillStyle='#F5EEDC';ctx.fillRect(246,70,146,66);
+  ctx.lineWidth=1.5;ctx.strokeStyle=C.red;ctx.strokeRect(246.5,70.5,145,65);
+  txt('回礼',258,94,'600 13px '+FONT,C.red);
+  txt(p.name+' · '+gift.text,258,116,'11px '+FONT,C.blue);
+  ctx.restore();
+}
+function drawSummary(){
+  drawBg();drawCover();
+  txt('本轮账本变动',200,100,'600 19px '+FONT,C.blue,'center');
+  changes.forEach((c,i)=>{
+    const y=128+i*142,p=state.people[c.pid];
+    ctx.fillStyle=p.turned?'rgba(179,64,47,.07)':'rgba(245,238,220,.7)';
+    ctx.fillRect(24,y,352,124);
+    ctx.lineWidth=1;ctx.strokeStyle=C.line;ctx.strokeRect(24.5,y+.5,351,123);
+    txt(p.name,44,y+32,'19px '+FONT,p.turned?C.pencil:C.blue);
+    const act=c.choice==='help'?'帮了他':(c.timedOut?'你没回应':(c.choice==='polite'?'委婉拒绝':'没有帮'));
+    txt(act,356,y+32,'13px '+FONT,c.timedOut?C.red:C.pencil,'right');
+    const parts=[];
+    if(c.dFavor)parts.push('人情 '+(c.dFavor>0?'+':'')+c.dFavor);
+    if(c.dBond)parts.push('默契 '+(c.dBond>0?'+':'')+c.dBond);
+    if(c.dCd)parts.push('冷却 '+(c.dCd>0?'+':'')+c.dCd);
+    txt(parts.join('   ')||'无变化',44,y+66,'12px '+MONO,c.dFavor<0?C.red:C.blue);
+    if(c.turnedNow)txt('关系转折',356,y+66,'12px '+FONT,C.red,'right');
+    txt('当前：人情 '+p.favor+'/5 · 冷却 '+p.cd+'/3'+(p.turned?' · 已转折':''),
+      44,y+98,'11px '+FONT,C.pencil);
+    if(p.linkReason)txt(p.linkReason,356,y+98,'11px '+FONT,C.red,'right');
+  });
+  txt('本地账本 · 刷新不丢',200,676,'11px '+FONT,C.pencil,'center');
+}
+function drawEnding(){
+  drawBg();drawCover();
+  txt('账本总结',200,104,'600 28px '+FONT,C.blue,'center');
+  txt('第 '+state.round+' 轮 · 人情往来记录',200,134,'11px '+FONT,C.pencil,'center');
+  const stay=PIDs.filter(pid=>!state.people[pid].turned);
+  const gone=PIDs.filter(pid=>state.people[pid].turned);
+  const helped=state.log.filter(e=>e.choice==='help').length;
+  const refused=state.log.filter(e=>e.choice==='refuse'||e.choice==='polite').length;
+  txt('还在 · '+(stay.length?stay.map(pid=>state.people[pid].name).join('、'):'无'),
+    36,196,'15px '+FONT,C.blue);
+  txt('走了 · '+(gone.length?gone.map(pid=>state.people[pid].name).join('、'):'无'),
+    36,236,'15px '+FONT,C.red);
+  ctx.fillStyle='rgba(232,217,181,.6)';ctx.fillRect(24,272,352,116);
+  ctx.lineWidth=1;ctx.strokeStyle=C.line;ctx.strokeRect(24.5,272.5,351,115);
+  txt('共帮 '+helped+' 次',200,326,'28px '+MONO,C.blue,'center');
+  txt('共拒绝 '+refused+' 次',200,368,'13px '+FONT,C.pencil,'center');
+  txt('账本还在写，下一轮继续',200,438,'12px '+FONT,C.pencil,'center');
+}
+function drawFlecks(){
+  for(const p of flecks){
+    ctx.globalAlpha=clamp(1-p.t/p.life,0,1);
+    ctx.fillStyle=C.red;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+}
+function render(){
+  ctx.save();
+  ctx.fillStyle=C.paper;ctx.fillRect(0,0,innerWidth,innerHeight);
+  ctx.translate(ox,oy);ctx.scale(scale,scale);
+  if(flip){
+    const t=clamp(flip.t/420,0,1);
+    const sx=Math.max(0.02,Math.abs(Math.cos(t*Math.PI)));
+    ctx.translate(200+flip.dir*t*36,0);ctx.scale(sx,1);ctx.translate(-200,0);
+  }
+  if(view==='ledger'){
+    if(page===1)drawLedger();else drawLogPage();
+  }else if(view==='request'){drawLedger();drawNote()}
+  else if(view==='summary')drawSummary();
+  else drawEnding();
+  drawGiftSlip();drawFlecks();
+  if(flip){
+    const t=clamp(flip.t/420,0,1);
+    const lg=ctx.createLinearGradient(0,0,WORLD.w,0);
+    lg.addColorStop(0,'rgba(70,55,30,'+(0.22*(1-t))+')');
+    lg.addColorStop(1,'rgba(70,55,30,0)');
+    ctx.fillStyle=lg;ctx.fillRect(0,0,WORLD.w,WORLD.h);
+  }
+  ctx.restore();
+  if(toastLeft>0)toastEl.classList.add('on');else toastEl.classList.remove('on');
+}
 function frame(now){
-  let ft = (now - last) / 1000; last = now;
-  if (ft > 0.25) ft = 0.25;
-  if (ft > 0) fps = fps*0.9 + (1/ft)*0.1;
-  if (!paused){
-    acc += ft;
-    let n = 0;
-    while (acc >= DT && n < MAX_STEPS) { step(DT); acc -= DT; n++; }
-    if (n === MAX_STEPS) acc = 0;
-    lastSteps = n;
-  } else { acc = 0; lastSteps = 0; }
-  render();
-  requestAnimationFrame(frame);
+  let ft=(now-last)/1000;last=now;
+  if(ft>0.25)ft=0.25;
+  if(ft>0)fps=fps*0.9+(1/ft)*0.1;
+  if(!paused){
+    acc+=ft;let n=0;
+    while(acc>=DT&&n<MAX_STEPS){step(DT);acc-=DT;n++}
+    if(n===MAX_STEPS)acc=0;
+    lastSteps=n;
+  }else{acc=0;lastSteps=0}
+  render();requestAnimationFrame(frame);
+}
+function updateDebug(){
+  if(!DEBUG)return;
+  const turned=PIDs.filter(pid=>state.people[pid].turned).length;
+  const s='view='+view+'  page='+page+'  round='+state.round+'\n'+
+    'storage='+(storageOK?'ok':'memory-fallback')+'  changes='+changes.length+'\n'+
+    (curPid?'pid='+curPid+'  left='+reqLeft.toFixed(2)+'  i='+(roundIdx+1)+'/'+roundQueue.length:'pid=-')+'\n'+
+    'turned='+turned+'/6  log='+state.log.length+'  gift='+(gift?gift.pid+':'+gift.type:'-')+'\n'+
+    'fps='+fps.toFixed(0)+'  steps='+lastSteps+'\n'+
+    (migrateNotes.length?'migrate: '+migrateNotes.slice(0,2).join(' | '):'migrate: -');
+  if(s!==lastDbg){dbgEl.textContent=s;lastDbg=s}
 }
 
 /* ================= 调试钩子 ================= */
-window.__DBG = {
-  ready: true,
+window.__DBG={
+  ready:true,
   snapshot(){
-    const people = {};
-    for (const pid of PIDs){
-      const p = state.people[pid];
-      people[pid] = { name:p.name, tag:p.tag, favor:p.favor, bond:p.bond, cd:p.cd,
-                      turned:p.turned, turnKind:p.turnKind, away:p.away };
+    const people={};
+    for(const pid of PIDs){
+      const p=state.people[pid];
+      people[pid]={name:p.name,tag:p.tag,favor:p.favor,bond:p.bond,cd:p.cd,
+        turned:p.turned,turnKind:p.turnKind,away:p.away,linkReason:p.linkReason};
     }
-    return {
-      view: view,
-      round: state.round,
-      people: people,
-      log: state.log.slice(),
-      storageOK: storageOK,
-      fallback: !storageOK,
-      current: curPid ? { pid:curPid, text:curText, left:reqLeft,
-                          index:roundIdx, total:roundQueue.length } : null,
-      changes: changes.slice(),
-      fps: Math.round(fps),
-      steps: lastSteps
+    return{
+      view:view,page:page,round:state.round,people:people,
+      log:state.log.slice(),storageOK:storageOK,fallback:!storageOK,
+      current:curPid?{pid:curPid,text:curText,left:reqLeft,
+        index:roundIdx,total:roundQueue.length}:null,
+      changes:changes.slice(),fps:Math.round(fps),steps:lastSteps,
+      gift:gift?{pid:gift.pid,type:gift.type,text:gift.text}:null,
+      links:LINKS.map(L=>({a:L.a,b:L.b,label:L.label,
+        hitsA:state.linkHits[L.a]||0,hitsB:state.linkHits[L.b]||0})),
+      softEndingShown:state.softEndingShown,
+      giftLog:state.giftLog.slice()
     };
   },
-  choose: choose,
-  resetAll: resetAll,
-  forceTurn: forceTurn,
-  startRound: startRound,
-  debugInfo(){ return { notes:migrateNotes.slice(), key:KEY }; }
+  choose:choose,resetAll:resetAll,forceTurn:forceTurn,startRound:startRound,
+  forceGift(pid){
+    if(typeof pid==='number')pid=PIDs[pid];
+    const g=maybeGift(pid);save();
+    return g?{pid:g.pid,type:g.type}:null;
+  },
+  setPage(n){page=n===2?2:1;flip={t:0,dir:n===2?1:-1};refreshControls();return page},
+  debugInfo(){return{notes:migrateNotes.slice(),key:KEY}}
 };
 
-/* ================= 启动：首屏同步渲染账本 ================= */
-const loaded = loadState();
-state = loaded.state;
-migrateNotes = loaded.notes;
-if (DEBUG && migrateNotes.length) console.log('[renqing migrate]', migrateNotes);
-view = 'ledger';
-refreshBanner();
-refreshControls();
-resize();
-render();                                   // 首屏同步绘制账本，刷新后无延迟
+/* ================= 启动 ================= */
+const loaded=loadState();
+state=loaded.state;migrateNotes=loaded.notes;
+if(DEBUG&&migrateNotes.length)console.log('[renqing migrate]',migrateNotes);
+view='ledger';page=1;
+refreshBanner();refreshControls();resize();render();
 requestAnimationFrame(frame);
 })();
 </script>

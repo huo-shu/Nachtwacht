@@ -47,8 +47,12 @@ try {
     await sleep(120);
     const dead = await b.eval('__DBG.snapshot().dead');
     log(dead === true, 'G1 碰撞即结束');
-    const txt = await b.eval('document.body.innerText');
-    log(/存活\s*[\d.]+/.test(txt), 'G1 结束页显示存活秒数');
+    // v0.2 把结算页改成"接触报告"，存活秒数在 #eT 里（单位"秒"），不再带"存活"字样。
+    // 断言改为直接校验该数值，而不是匹配旧文案。
+    const shown = await b.eval('(function(){const e=document.getElementById("end"),v=document.getElementById("eT");return JSON.stringify({vis:!!e&&e.classList.contains("show"),v:v?v.textContent:null});})()');
+    const st = JSON.parse(shown);
+    log(st.vis === true && isFinite(Number(st.v)) && Number(st.v) >= 0,
+      'G1 结束页显示存活秒数', `面板=${st.vis} 秒数=${st.v}`);
     await b.screenshot('docs/shots/g1-end.png');
   });
 

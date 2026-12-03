@@ -3,103 +3,217 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>六个小机制 · 作品入口</title>
+<title>六个小机制 · 材质样本册</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-html,body{width:100%;height:100%;background:#0b0d12;color:#e8eaf0;
+html,body{width:100%;height:100%;background:#0c0c0e;color:#d8d9de;
   font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
   -webkit-user-select:none;user-select:none;touch-action:none;overflow:hidden}
-#wrap{height:100%;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:clamp(20px,5vw,56px) clamp(16px,5vw,64px) 48px}
-header{max-width:1080px;margin:0 auto 28px}
-h1{font-size:clamp(23px,4.2vw,34px);font-weight:650;letter-spacing:.02em}
-h1 span{color:#ff3b4e}
-.sub{margin-top:9px;font-size:13px;line-height:1.7;color:#8c92a4}
-.grid{max-width:1080px;margin:0 auto;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(290px,1fr))}
-a.card{display:block;position:relative;text-decoration:none;color:inherit;background:#141822;
-  border:1px solid #242a38;border-radius:16px;padding:18px 18px 16px;overflow:hidden;
-  transition:transform .16s ease,border-color .16s ease,background .16s ease}
-a.card:hover,a.card:focus-visible{transform:translateY(-3px);border-color:#3b4459;background:#181d2a;outline:none}
+#wrap{height:100%;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;
+  padding:clamp(18px,4vw,44px) clamp(14px,4vw,52px) 44px}
+header{max-width:1160px;margin:0 auto 26px;display:flex;align-items:baseline;justify-content:space-between;gap:16px}
+h1{font-size:clamp(22px,4vw,32px);font-weight:600;letter-spacing:.02em;color:#eceef3}
+h1 em{font-style:normal;color:#6c7180}
+.ver{font:11px/1 ui-monospace,"SF Mono",Consolas,monospace;letter-spacing:.12em;color:#5c6270}
+.deck{max-width:1160px;margin:0 auto;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+
+a.card{position:relative;display:block;text-decoration:none;color:inherit;overflow:hidden;
+  border-radius:6px;min-height:250px;border:1px solid rgba(255,255,255,.09);
+  transition:transform .18s cubic-bezier(.2,.8,.2,1),border-color .18s cubic-bezier(.2,.8,.2,1)}
+a.card:hover,a.card:focus-visible{transform:translateY(-3px);border-color:rgba(255,255,255,.3);outline:none}
 a.card:active{transform:translateY(-1px)}
-.top{display:flex;align-items:flex-start;gap:13px}
-.num{font-size:11px;font-weight:700;letter-spacing:.1em;color:#6f778b;padding-top:3px;min-width:20px}
-.ttl{font-size:19px;font-weight:640;letter-spacing:.01em}
-.kind{display:inline-block;margin-top:6px;font-size:11px;padding:3px 8px;border-radius:20px;
-  background:#1e2432;color:#9aa3b8;border:1px solid #2b3242}
-.desc{margin-top:15px;font-size:13px;line-height:1.65;color:#a8aec0;min-height:42px}
-.art{height:46px;margin-top:14px;opacity:.9}
-.foot{margin-top:14px;padding-top:12px;border-top:1px solid #222837;display:flex;justify-content:space-between;
-  align-items:center;font-size:11px;color:#6f778b}
-.go{color:#c6ccda;font-size:12px}
-a.card::after{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent);opacity:.75}
-.c1{--accent:#ff3b4e}.c2{--accent:#38d39f}.c3{--accent:#4aa8ff}
-.c4{--accent:#b98cff}.c5{--accent:#ffb02e}.c6{--accent:#ff7aa8}
-footer{max-width:1080px;margin:26px auto 0;font-size:11px;color:#5c6375;line-height:1.8}
-kbd{display:inline-block;padding:1px 5px;border:1px solid #333b4d;border-radius:4px;
-  font-family:inherit;font-size:10px;color:#98a0b3;background:#151a24}
-@media(max-width:420px){.grid{grid-template-columns:1fr}}
+.art{height:132px;position:relative;overflow:hidden}
+.meta{padding:14px 16px 16px;background:rgba(10,11,14,.9);border-top:1px solid rgba(255,255,255,.07)}
+.ttl{font-size:19px;font-weight:600;color:#edf0f5;letter-spacing:.02em}
+.line{margin-top:6px;font-size:13px;color:#9ba2b2;line-height:1.5}
+.go{position:absolute;right:16px;bottom:16px;font:11px ui-monospace,monospace;color:#697084;letter-spacing:.06em}
+.tag{position:absolute;left:14px;top:12px;font:10px ui-monospace,monospace;letter-spacing:.14em;
+  padding:3px 7px;border-radius:2px;background:rgba(0,0,0,.42);color:rgba(255,255,255,.72)}
+
+/* 01 黄黑警戒胶带 */
+.c1 .art{background:repeating-linear-gradient(135deg,#111 0 14px,#F5C542 14px 28px)}
+.c1 .art::after{content:"";position:absolute;left:-10%;right:-10%;top:38%;height:3px;
+  background:#ff3b4e;box-shadow:0 0 12px #ff3b4e,0 0 26px rgba(255,59,78,.7);transform:rotate(-4deg)}
+.c1 .art::before{content:"";position:absolute;left:52%;top:26%;width:18px;height:18px;border-radius:2px;
+  background:#e6e9f0;box-shadow:0 0 0 3px rgba(230,233,240,.16),0 6px 0 -2px #ff3b4e;z-index:2}
+.c1:hover .art::after{animation:tape .5s ease-in-out infinite alternate}
+@keyframes tape{to{transform:rotate(-2deg) translateY(-4px)}}
+
+/* 02 工程蓝图 */
+.c2 .art{background-color:#0B1A2E;background-image:linear-gradient(#17304D 1px,transparent 1px),
+  linear-gradient(90deg,#17304D 1px,transparent 1px);background-size:20px 20px}
+.c2 .art svg{position:absolute;inset:0;width:100%;height:100%}
+.c2:hover .art svg .dash{stroke-dashoffset:0;transition:stroke-dashoffset .8s ease}
+
+/* 03 双路监控 */
+.c3 .art{display:flex;gap:0;background:#06070A}
+.c3 .pane{flex:1;position:relative;display:flex;align-items:center;justify-content:center}
+.c3 .pane:first-child{background:rgba(255,176,46,.09);box-shadow:inset 0 0 0 1px rgba(56,211,159,.4)}
+.c3 .pane:last-child{background:rgba(74,168,255,.06);filter:grayscale(.65) brightness(.7)}
+.c3 .rec{position:absolute;top:9px;left:9px;font:9px ui-monospace,monospace;color:#38d39f;letter-spacing:.1em}
+.c3 .rec::before{content:"●";margin-right:4px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:.15}}
+.c3 .shape1{width:22px;height:22px;border-radius:50%;border:2px solid #ffb02e}
+.c3 .shape2{width:22px;height:22px;border:2px solid #4aa8ff}
+.c3 .scan{position:absolute;left:0;right:0;height:1px;background:rgba(255,255,255,.15)}
+.c3:hover .scan{animation:scan 1.6s linear infinite}
+@keyframes scan{from{top:0}to{top:100%}}
+
+/* 04 宣纸墨迹 */
+.c4 .art{background:#F2ECE0;background-image:radial-gradient(circle at 20% 30%,rgba(120,100,70,.06) 0 1px,transparent 1px),
+  radial-gradient(circle at 70% 70%,rgba(120,100,70,.05) 0 1px,transparent 1px);background-size:7px 7px,11px 11px}
+.c4 .ink{position:absolute;left:8%;top:28px;width:86%;height:46px}
+.c4 .ink svg{width:100%;height:100%}
+.c4 .seal{position:absolute;right:18px;bottom:12px;width:30px;height:30px;border:2px solid #B3402F;
+  border-radius:2px;transform:rotate(-4deg);display:flex;align-items:center;justify-content:center;
+  font:600 15px "Songti SC","SimSun",serif;color:#B3402F}
+.c4 .meta{background:rgba(242,236,224,.96);border-top-color:rgba(120,100,70,.18)}
+.c4 .ttl{color:#14161A;font-family:"Songti SC","SimSun",serif}
+.c4 .line{color:#4A4E57}
+.c4 .go{color:#8A8578}
+
+/* 05 霓虹轨道 */
+.c5 .art{background:radial-gradient(ellipse at 50% 120%,rgba(255,46,136,.28),transparent 64%),#08080C}
+.c5 .rail{position:absolute;top:0;bottom:0;width:1px;background:#292032;box-shadow:0 0 12px rgba(255,46,136,.4)}
+.c5 .note{position:absolute;left:50%;top:34px;margin-left:-9px;width:18px;height:18px;border-radius:50%;
+  border:2px solid #38D39F;box-shadow:0 0 12px rgba(56,211,159,.8)}
+.c5 .red{position:absolute;left:24%;top:72px;width:16px;height:16px;transform:rotate(45deg);
+  border:2px solid #ff3b4e;box-shadow:0 0 12px rgba(255,59,78,.8)}
+.c5 .judge{position:absolute;left:0;right:0;bottom:22px;height:2px;background:#22D3EE;box-shadow:0 0 14px #22D3EE}
+.c5:hover .note{animation:drop .8s ease-in infinite alternate}
+@keyframes drop{to{top:88px;opacity:.5}}
+
+/* 06 账本横格 */
+.c6 .art{background:#EFE6D2;background-image:repeating-linear-gradient(0deg,transparent 0 25px,#C9BC9E 25px 26px)}
+.c6 .art::before{content:"";position:absolute;left:22px;top:0;bottom:0;width:1px;background:rgba(179,64,47,.35)}
+.c6 .rowline{position:absolute;left:38px;top:30px;width:60%;height:8px;background:#1F3A5F;opacity:.72;border-radius:1px}
+.c6 .rowline.two{top:68px;width:42%;opacity:.45}
+.c6 .rowline.three{top:106px;width:52%;opacity:.6}
+.c6 .stamp{position:absolute;right:24px;top:62px;width:38px;height:38px;border:2px solid #B3402F;
+  color:#B3402F;display:flex;align-items:center;justify-content:center;transform:rotate(-8deg);
+  font:600 11px "Songti SC","SimSun",serif;border-radius:2px}
+.c6 .meta{background:rgba(239,230,210,.96);border-top-color:rgba(120,100,70,.18)}
+.c6 .ttl{color:#1F3A5F;font-family:"Songti SC","SimSun",serif}
+.c6 .line{color:#6B6353}
+.c6 .go{color:#8A8578}
+
+/* 夜航 · 融合作（featured hero） */
+a.hero{display:block;position:relative;max-width:1160px;margin:0 auto 22px;text-decoration:none;color:inherit;
+  overflow:hidden;border-radius:8px;min-height:200px;border:1px solid rgba(255,184,77,.28);
+  background:linear-gradient(180deg,#0A1322 0%,#050A14 60%,#0D1A2E 100%);
+  transition:transform .18s cubic-bezier(.2,.8,.2,1),border-color .18s}
+a.hero:hover,a.hero:focus-visible{transform:translateY(-3px);border-color:rgba(255,184,77,.6);outline:none}
+a.hero .hbody{position:absolute;inset:0;padding:26px 30px;display:flex;flex-direction:column;justify-content:center}
+a.hero .htag{font:10px ui-monospace,monospace;letter-spacing:.16em;color:#FFB84D;margin-bottom:8px}
+a.hero .htitle{font-size:clamp(24px,4vw,34px);font-weight:600;color:#EAF1FA;letter-spacing:.04em;
+  font-family:"Songti SC","SimSun",serif}
+a.hero .hline{margin-top:8px;font-size:13px;color:#9BA9BC;line-height:1.6;max-width:640px}
+a.hero .hgo{position:absolute;right:26px;bottom:22px;font:11px ui-monospace,monospace;color:#FFB84D;letter-spacing:.06em}
+a.hero .moon{position:absolute;right:8%;top:24%;width:56px;height:56px;border-radius:50%;
+  background:#FFB84D;box-shadow:0 0 40px 8px rgba(255,184,77,.28)}
+a.hero .hull{position:absolute;right:12%;top:52%;width:60px;height:22px;
+  border-left:2px solid #C8D8E8;border-right:2px solid #C8D8E8;border-bottom:2px solid #C8D8E8;
+  transform:perspective(60px) rotateX(24deg)}
+a.hero .wave{position:absolute;left:0;right:0;bottom:0;height:60px;
+  background:repeating-linear-gradient(90deg,transparent 0 18px,rgba(74,111,165,.28) 18px 20px);
+  mask-image:linear-gradient(180deg,transparent,#000);-webkit-mask-image:linear-gradient(180deg,transparent,#000)}
+@media(max-width:420px){a.hero{min-height:176px}a.hero .hbody{padding:20px}a.hero .moon{width:42px;height:42px;right:6%}}
+
+footer{max-width:1160px;margin:24px auto 0;font-size:11px;color:#5c6270;line-height:1.8}
+kbd{display:inline-block;padding:1px 5px;border:1px solid #30333c;border-radius:2px;
+  font:10px ui-monospace,monospace;color:#8b92a2;background:#13151a}
+@media(max-width:420px){.deck{grid-template-columns:1fr}a.card{min-height:236px}.art{height:120px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <div id="wrap">
-<header>
-  <h1>六个小机制<span>.</span></h1>
-  <div class="sub">每个都是一个 3 秒内开始、3 分钟内看懂的小东西。零依赖，离线可玩，手机直接开。</div>
-</header>
+<header><h1>六个小机制 <em>/ 材质样本册</em></h1><div class="ver">v0.2 · OFFLINE</div></header>
 
-<main class="grid">
+<a class="hero" href="./voyage.html">
+  <div class="moon"></div><div class="hull"></div><div class="wave"></div>
+  <div class="hbody">
+    <div class="htag">FEATURED · 融合作</div>
+    <div class="htitle">夜航</div>
+    <div class="hline">一只手把一船货从内湾开进风暴，撑到灯塔。掌舵、划桨、压舱、瞭望，四机制共享同一池淡水。</div>
+  </div>
+  <span class="hgo">开始航行 →</span>
+</a>
+
+<main class="deck">
   <a class="card c1" href="./g1-line.html">
-    <div class="top"><div class="num">01</div><div><div class="ttl">别碰那条线</div><span class="kind">物理张力</span></div></div>
-    <div class="desc">按住靠近，松手会冲过头。你要学的不是"停"，而是"提前停"。</div>
-    <svg class="art" viewBox="0 0 260 46" fill="none"><path d="M0 28 C30 18 50 40 80 28 S130 16 160 30 S215 42 260 26" stroke="#ff3b4e" stroke-width="2"/><rect x="112" y="4" width="14" height="14" rx="3" fill="#e8eaf0" opacity=".85"/><path d="M119 21v9" stroke="#ff3b4e" stroke-width="1" stroke-dasharray="2 2"/></svg>
-    <div class="foot"><span>存活秒数 · 贴近秒数</span><span class="go">按 1 进入 →</span></div>
+    <div class="art"><span class="tag">01 / HAZARD</span></div>
+    <div class="meta"><div class="ttl">别碰那条线</div><div class="line">按住靠近，松手会冲过头</div></div>
+    <span class="go">按 1 进入 →</span>
   </a>
 
   <a class="card c2" href="./g2-one-cell.html">
-    <div class="top"><div class="num">02</div><div><div class="ttl">就差一格</div><span class="kind">空间解谜</span></div></div>
-    <div class="desc">目标永远比一次跳跃远一点点。你以为不可能，直到踩上那个箱子。</div>
-    <svg class="art" viewBox="0 0 260 46" fill="none"><path d="M0 38h96" stroke="#38d39f" stroke-width="2"/><path d="M172 38h88" stroke="#38d39f" stroke-width="2"/><rect x="104" y="24" width="20" height="14" rx="2" fill="#38d39f" opacity=".45"/><path d="M118 22q24-20 48 0" stroke="#e8eaf0" stroke-width="1.4" stroke-dasharray="3 3" opacity=".7"/><circle cx="172" cy="24" r="3" fill="#e8eaf0"/></svg>
-    <div class="foot"><span>4 关 · 固定跳跃能力</span><span class="go">按 2 进入 →</span></div>
+    <div class="art"><span class="tag">02 / BLUEPRINT</span>
+      <svg viewBox="0 0 300 132" preserveAspectRatio="none">
+        <path d="M18 96H118M186 96H286" stroke="#3E6E9E" stroke-width="3"/>
+        <rect x="132" y="72" width="40" height="24" fill="#12324F" stroke="#FFB02E" stroke-width="1.5"/>
+        <path class="dash" d="M118 62Q152 20 186 62" stroke="#DCE8F5" stroke-width="1.2" fill="none"
+          stroke-dasharray="4 4" stroke-dashoffset="60"/>
+        <path d="M18 84v24m100-24v24M218 84v24m68-24v24" stroke="#3E6E9E" stroke-width="1"/>
+        <rect x="230" y="76" width="16" height="20" fill="none" stroke="#38D39F" stroke-dasharray="3 2"/>
+      </svg>
+    </div>
+    <div class="meta"><div class="ttl">就差一格</div><div class="line">目标永远差一点点</div></div>
+    <span class="go">按 2 进入 →</span>
   </a>
 
   <a class="card c3" href="./g3-which-side.html">
-    <div class="top"><div class="num">03</div><div><div class="ttl">看哪边</div><span class="kind">注意力调度</span></div></div>
-    <div class="desc">只有一半是活的。离开的那半不会停，它只是等你回来一起算账。</div>
-    <svg class="art" viewBox="0 0 260 46" fill="none"><path d="M130 2v42" stroke="#3a4052" stroke-width="1" stroke-dasharray="3 3"/><circle cx="62" cy="22" r="9" stroke="#ffb02e" stroke-width="2"/><rect x="172" y="13" width="18" height="18" rx="2" stroke="#4aa8ff" stroke-width="2"/><circle cx="98" cy="30" r="5" stroke="#ff3b4e" stroke-width="1.5"/></svg>
-    <div class="foot"><span>强制换边 · 积压上限 8</span><span class="go">按 3 进入 →</span></div>
+    <div class="art"><span class="tag">03 / SURVEILLANCE</span>
+      <div class="pane"><span class="rec">REC</span><div class="shape1"></div></div>
+      <div class="pane"><span class="rec" style="color:#6c7180">PAUSE</span><div class="shape2"></div></div>
+      <div class="scan"></div>
+    </div>
+    <div class="meta"><div class="ttl">看哪边</div><div class="line">只有一半是活的</div></div>
+    <span class="go">按 3 进入 →</span>
   </a>
 
   <a class="card c4" href="./g4-one-stroke.html">
-    <div class="top"><div class="num">04</div><div><div class="ttl">这一下，像什么</div><span class="kind">笔迹映射</span></div></div>
-    <div class="desc">随便画一笔。它看速度、抖动和收笔的果断程度，回你一个词和一张图。</div>
-    <svg class="art" viewBox="0 0 260 46" fill="none"><path d="M8 34 C44 6 70 40 106 20 S170 8 202 30 L232 14" stroke="#b98cff" stroke-width="7" stroke-linecap="round" opacity=".8"/><path d="M8 34 C44 6 70 40 106 20" stroke="#0b0d12" stroke-width="1.5" opacity=".5"/></svg>
-    <div class="foot"><span>不评判 · 只映射</span><span class="go">按 4 进入 →</span></div>
+    <div class="art"><span class="tag" style="color:#6B6353;background:rgba(255,255,255,.5)">04 / PAPER</span>
+      <div class="ink"><svg viewBox="0 0 260 46" preserveAspectRatio="none">
+        <path d="M4 36C40 8 66 40 104 22S166 10 200 30L250 12" stroke="#14161A" stroke-width="8"
+          stroke-linecap="round" fill="none" opacity=".9"/>
+        <path d="M104 22S166 10 200 30" stroke="#F2ECE0" stroke-width="1.5" fill="none" opacity=".7"/>
+      </svg></div>
+      <div class="seal">像</div>
+    </div>
+    <div class="meta"><div class="ttl">这一下，像什么</div><div class="line">画一笔，看它被读成什么</div></div>
+    <span class="go">按 4 进入 →</span>
   </a>
 
   <a class="card c5" href="./g5-step-on-beat.html">
-    <div class="top"><div class="num">05</div><div><div class="ttl">刚好踩到</div><span class="kind">节奏克制</span></div></div>
-    <div class="desc">前 15 秒很简单。红点出现后你才会明白：这游戏考的是不按。</div>
-    <svg class="art" viewBox="0 0 260 46" fill="none"><path d="M0 23h260" stroke="#2b3242" stroke-width="1"/><circle cx="66" cy="23" r="7" fill="#38d39f"/><circle cx="134" cy="23" r="7" fill="#38d39f"/><path d="M196 13l10 10-10 10-10-10z" fill="#ff3b4e"/><path d="M192 19l8 8m0-8l-8 8" stroke="#0b0d12" stroke-width="1.5"/></svg>
-    <div class="foot"><span>默认静音 · 一键开启</span><span class="go">按 5 进入 →</span></div>
+    <div class="art"><span class="tag">05 / NEON</span>
+      <div class="rail" style="left:25%"></div><div class="rail" style="left:50%"></div>
+      <div class="rail" style="left:75%"></div>
+      <div class="note"></div><div class="red"></div><div class="judge"></div>
+    </div>
+    <div class="meta"><div class="ttl">刚好踩到</div><div class="line">绿点踩，红点别碰</div></div>
+    <span class="go">按 5 进入 →</span>
   </a>
 
   <a class="card c6" href="./g6-favor.html">
-    <div class="top"><div class="num">06</div><div><div class="ttl">人情余额</div><span class="kind">跨局记忆</span></div></div>
-    <div class="desc">帮一次，余额少一格。刷新页面它还在——有些人不会一直等你。</div>
-    <svg class="art" viewBox="0 0 260 46" fill="none"><g fill="#ff7aa8"><circle cx="20" cy="23" r="5"/><circle cx="38" cy="23" r="5"/><circle cx="56" cy="23" r="5" opacity=".25"/><circle cx="74" cy="23" r="5" opacity=".25"/><circle cx="92" cy="23" r="5" opacity=".25"/></g><path d="M120 23h130" stroke="#2b3242" stroke-width="1"/><circle cx="150" cy="23" r="5" fill="#ff3b4e"/></svg>
-    <div class="foot"><span>本地记忆 · 刷新不丢</span><span class="go">按 6 进入 →</span></div>
+    <div class="art"><span class="tag" style="color:#6B6353;background:rgba(255,255,255,.5)">06 / LEDGER</span>
+      <div class="rowline"></div><div class="rowline two"></div><div class="rowline three"></div>
+      <div class="stamp">转折</div>
+    </div>
+    <div class="meta"><div class="ttl">人情余额</div><div class="line">刷新之后，它还记得</div></div>
+    <span class="go">按 6 进入 →</span>
   </a>
 </main>
 
-<footer>全部为单文件 HTML，双击即可运行 · 不联网、不登录、不上传任何数据 · 用 <kbd>1</kbd>–<kbd>6</kbd> 快速进入</footer>
+<footer>六种材质，六种机制 · 单文件离线运行 · 数字键 <kbd>1</kbd>–<kbd>6</kbd> 直接进入 · 不联网、不登录、不上传</footer>
 </div>
 <script>
 (function(){
-  var map = ['1','2','3','4','5','6'].map(function(n,i){
-    return [n, document.querySelectorAll('a.card')[i].getAttribute('href')];
-  });
+  var links = document.querySelectorAll('.deck a.card');
   addEventListener('keydown', function(e){
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    for (var i=0;i<map.length;i++) if (e.key === map[i][0]) { location.href = map[i][1]; return; }
+    var i = parseInt(e.key, 10) - 1;
+    if (i >= 0 && i < links.length) location.href = links[i].getAttribute('href');
   });
 })();
 </script>
