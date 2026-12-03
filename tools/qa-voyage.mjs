@@ -235,6 +235,14 @@ print(round(span,2))
     await sleep(140);
     await b.screenshot(`${shotDir}/voyage-${name}.png`);
   }
+  // 动效 6/8 只能靠"按住 / 点击后立刻抓帧"才看得到，单独出图留证
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(17); __DBG.setDist(1250); __DBG.setRes({hull:999,water:100}); __DBG.pinBallast(true); __DBG.freeze(0); __DBG.tick(1.2); __DBG.pause(true)');
+  await sleep(140);
+  await b.screenshot(`${shotDir}/voyage-ballast-drain.png`);
+  await ev('__DBG.pinBallast(false)');
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(19); __DBG.setDist(2050); __DBG.setRes({hull:999,water:100}); __DBG.freeze(0); __DBG.tick(1.0); __DBG.injectTap("L"); __DBG.tick(0.12); __DBG.pause(true)');
+  await sleep(140);
+  await b.screenshot(`${shotDir}/voyage-look-beam.png`);
   // 港口三选一 / 到港结算：靠真实状态迁移触发，不直接改 G.state
   // 必须先 start() 再 seed()：setDist 在 title 态会调 startRun()，那会用 Date.now() 重播种，
   // 导致随机世界每轮不同（截图不可复现）。start() 之后 state 已是 playing，setDist 不再重播种。
@@ -260,7 +268,7 @@ for i,im in enumerate(ims):
     d.text((x+6, h-4), 'S%d'%(i+1), fill='#d8d9de')
 sheet.save('docs/shots/voyage-contact.png')
 `]);
-    const nm = ['S2-play','S4-lights','S5-play','port','result','contact'];
+    const nm = ['S2-play','S4-lights','S5-play','ballast-drain','look-beam','port','result','contact'];
     log(nm.every(n=>fs.statSync(`${shotDir}/voyage-${n}.png`).size>1000), '§9.2 归档截图已生成', nm.length+' 张 + 拼图');
   } catch(e){ log(false, '§9.2 归档截图已生成', String(e).slice(0,120)); }
 

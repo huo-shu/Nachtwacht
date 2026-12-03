@@ -128,7 +128,7 @@ node tools/qa.mjs g1-line.html       # 单文件
 | P4 | 真实触摸 | 拖拽掌舵 `x` 位移 >50 px；"再出航"按钮命中 |
 | §9.2 | 五段天色可辨 | 天光带两两 CIEDE2000 距离 **ΔE > 20**（当前 26.7） |
 | §9.2 | 五段主体占比 | 非平坦行包围盒 / 画高 **≥ 0.65**（当前 1.00） |
-| §9.2 | 截图落盘 | 五段 + 标题 + 手势 + 游戏态 + 段内游玩态 + 港口/结算 + 拼图，共 15 张，全部逐字节可复现 |
+| §9.2 | 截图落盘 | 五段 + 标题 + 手势 + 游戏态 + 段内游玩态 + 压舱排水 + 瞭望光束 + 港口/结算 + 拼图，共 17 张，全部逐字节可复现 |
 | §9.3 | 单帧 P95 | 逻辑帧 **< 8 ms**（当前 0.10 ms） |
 | §4.2 | 对象池上限 | parts ≤ 200、reefs ≤ 24、lights ≤ 12 |
 | F1 | WebGL2 缺失时不报错 | 文档创建前劫持 `getContext`，webgl/webgl2 返回 `null` 后重载，`__DBG` 仍就绪且新增异常 0 |
@@ -147,9 +147,9 @@ node tools/qa.mjs g1-line.html       # 单文件
 
 ### 证据
 
-`docs/shots/voyage-*.png` 共 15 张，**全部由 `qa-voyage.mjs` 生成且逐字节可复现**：
+`docs/shots/voyage-*.png` 共 17 张，**全部由 `qa-voyage.mjs` 生成且逐字节可复现**：
 `S1`–`S5` 为确定性天色帧（暂停 + 清实体），`*-play` 为含礁石/光点的真实游戏态，
-`contact` 为五段横向对比（由 S1–S5 现场合成），`fallback2d` 为无 WebGL2 的回退画面，
+`contact` 为五段横向对比（由 S1–S5 现场合成），`ballast-drain`/`look-beam` 为动效 6/8 的抓帧证据，`fallback2d` 为无 WebGL2 的回退画面，
 `title`/`hint`/`port`/`result` 为各界面。
 
 > 截图的随机世界必须由 `seed()` 决定，而 `setDist()` 在 `title` 态会调 `startRun()`

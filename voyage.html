@@ -377,12 +377,12 @@ const G = {
   state:'title', time:0, dist:0, seg:0, speed:TUNE.speed.base,
   water:100, hull:5, cargo:0, trust:saved.trust.slice(), best:saved.best, runs:saved.runs,
   ship:{ x:187, roll:0, pitch:0 },
-  ballast:false, dbgBallastUntil:0, holdPulse:0, pinBallast:false,
+  ballast:false, dbgBallastUntil:0, holdPulse:0, pinBallast:false, drainT:0,
   wavePhase:0, waveH:20, beatPhase:0, beatPulse:0,
   windSide:'L', windT:0, dryTimer:0, lowBeat:0,
   reefTimer:0, lightTimer:0, lastReefX:187,
   hint:0, hintDone:false, warnPulse:0,
-  flash:0, shake:0, lookSide:null, lookHits:0, lookMiss:0, lightning:0,
+  flash:0, shake:0, lookSide:null, lookT:0, lookHits:0, lookMiss:0, lightning:0,
   segBlend:1, segFrom:0, segTo:0,
   portIdx:-1, portT:0, result:'', resultSub:'',
   seaTick:0, lighthouse:0, snapPrev:null
@@ -395,9 +395,9 @@ function resetWorld(){
   for (const p of reefs) p.alive=false;
   for (const p of lights) p.alive=false;
   G.reefTimer=0; G.lightTimer=0; G.lastReefX=187;
-  G.ballast=false; G.dbgBallastUntil=0; G.holdPulse=0;
+  G.ballast=false; G.dbgBallastUntil=0; G.holdPulse=0; G.drainT=0;
   G.wavePhase=0; G.beatPhase=0; G.dryTimer=0;
-  G.windSide='L'; G.windT=0;
+  G.windSide='L'; G.windT=0; G.lookT=0;
 }
 function startRun(){
   _seed = (Date.now() ^ (G.runs*2654435761)) >>> 0;
@@ -422,6 +422,7 @@ function tapLane(x, side){
   if (seg>=3){
     const s = side==='C' ? (x<187?'L':'R') : side;
     G.lookSide = s;
+    G.lookT = 0.6;
     let hit=null;
     for (const L of lights) if (L.alive && !L.lit && L.side===s){ hit=L; break; }
     if (hit){
@@ -471,7 +472,19 @@ function stepMech(dt){
   let pitch = pitchBase + waveDeg*D2R + lift*D2R;
   if (G.ballast) G.speed = clamp(G.speed*(1-TUNE.ballast.cost*dt*2), TUNE.speed.min, TUNE.speed.max);
   G.ship.pitch = pitch;
-  // 压舱排水（动效 6）
+  // 动效 6：压舱排水。按住时两侧舷缘持续出水，是"压舱已生效"唯一的视觉确认
+  // （压舱本身只改 pitch，不看浪峰几乎看不出来，所以必须有这层反馈）
+  if (G.ballast && seg>=2){
+    G.drainT += dt;
+    if (G.drainT >= 0.06){
+      G.drainT = 0;
+      for (const s of [-1,1]){
+        spawn(parts, { x:G.ship.x + s*rnd(11,15), y:rnd(516,523), vx:s*rnd(10,30), vy:rnd(45,95),
+          life:0.5, max:0.5, color:'#DCE8F4', size:rnd(1.6,3.2), grav:300 });
+      }
+    }
+  } else G.drainT = 0;
+  G.lookT = Math.max(0, G.lookT - dt);
   // 进水判定：浪峰时刻船头角 < −8°
   if ((seg===2||seg===4) && waveSin>0.93){
     if (pitch/D2R < TUNE.ballast.killAngle && !G.warnPulse){
@@ -1598,6 +1611,25 @@ function drawWind(){
   }
 }
 
+// 动效 8：瞭望探照灯。40° 扇形、长 200 px，朝所看的一侧偏转（这是 S4 唯一的"我在看哪边"反馈）
+function drawLookBeam(){
+  if (G.seg<3 || G.lookT<=0) return;
+  const k = clamp(G.lookT/0.6,0,1);
+  const dir = G.lookSide==='L' ? -1 : 1;
+  const ox = G.ship.x, oy = 512, len = 200, half = 20*D2R;
+  const mid = -Math.PI/2 + dir*0.40;
+  // 三层同心锥：硬边的单层扇形看起来像贴了块多边形，外扩两层淡的才像光
+  for (const [grow, a] of [[1.45,0.045],[1.20,0.085],[1.00,0.150]]){
+    const g = ctx.createRadialGradient(ox,oy,10,ox,oy,len);
+    g.addColorStop(0,   rgba(C.lamp,a*k));
+    g.addColorStop(0.55,rgba(C.lamp,a*0.45*k));
+    g.addColorStop(1,   rgba(C.lamp,0));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(ox,oy);
+    ctx.arc(ox,oy,len,mid-half*grow,mid+half*grow); ctx.closePath(); ctx.fill();
+  }
+}
+
 function drawParticles2D(){
   for (const p of parts) if (p.alive){
     ctx.fillStyle=rgba(p.color,clamp(p.life/p.max,0,1));
@@ -1616,7 +1648,7 @@ function renderUI(){
   const playingUI = G.state==='playing' || G.state==='port';
   drawParticles2D();
   drawLights();
-  if (playingUI){ drawBeat(); drawWind(); drawHint(); }
+  if (playingUI){ drawLookBeam(); drawBeat(); drawWind(); drawHint(); }
   drawVignette();
   if (playingUI) drawHUD();
   if (G.flash>0){ ctx.fillStyle=rgba(C.danger,0.12*G.flash); ctx.fillRect(0,0,375,667); }
