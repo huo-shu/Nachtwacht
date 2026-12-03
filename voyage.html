@@ -1592,13 +1592,13 @@ function renderUI(){
   ctx.scale(scale,scale);
   ctx.beginPath(); ctx.rect(0,0,375,667); ctx.clip();
 
+  // 节拍线 / 风向箭头是"操作中的参照物"，结算页与标题页不该残留（遮罩是半透明的，会透出来）
+  const playingUI = G.state==='playing' || G.state==='port';
   drawParticles2D();
   drawLights();
-  drawBeat();
-  drawWind();
-  drawHint();
+  if (playingUI){ drawBeat(); drawWind(); drawHint(); }
   drawVignette();
-  if (G.state==='playing'||G.state==='port') drawHUD();
+  if (playingUI) drawHUD();
   if (G.flash>0){ ctx.fillStyle=rgba(C.danger,0.12*G.flash); ctx.fillRect(0,0,375,667); }
   if (G.state==='title') drawTitle();
   else if (G.state==='port') drawPort();
