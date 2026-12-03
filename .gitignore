@@ -1,4 +1,6 @@
 node_modules/
+# 发布包由 tools/build-dist.mjs 生成，不入库
+dist/
 .verify-out/
 *.log
 .DS_Store

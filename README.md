@@ -92,7 +92,11 @@ node tools/qa-mechanics.mjs       # 各作品机制断言
 node tools/qa-voyage.mjs          # 《夜航》29 条断言（TECH §9.1/§9.2/§9.3）
 sh   tools/qa-all.sh              # 全量：以上全部 + spec/visual/motion
 SHOTS=1 sh tools/qa-all.sh        # 同上，并重写 docs/shots/ 下的验收截图
+node tools/build-dist.mjs v0.2    # 生成最小发布包 dist/voyage-v0.2.zip
 ```
+
+`dist/` 不入库，由 `tools/build-dist.mjs` 生成：只含 `voyage.html` 与 `README.txt`，
+打包前会校验零外链（否则"双击即玩"不成立）。
 
 截图落盘是显式动作：默认只跑断言不写文件，避免每次验收都脏工作区。需要归档证据时加 `SHOTS=1`。
 
