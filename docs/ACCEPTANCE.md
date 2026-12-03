@@ -102,7 +102,7 @@ node tools/qa.mjs g1-line.html       # 单文件
 
 ---
 
-## 《夜航》验收（`tools/qa-voyage.mjs`，26 条）
+## 《夜航》验收（`tools/qa-voyage.mjs`，29 条）
 
 六作的验收口径见上；《夜航》是独立作品，断言单独成文件，全部纳入 `qa-all.sh`。
 
@@ -128,22 +128,30 @@ node tools/qa.mjs g1-line.html       # 单文件
 | P4 | 真实触摸 | 拖拽掌舵 `x` 位移 >50 px；"再出航"按钮命中 |
 | §9.2 | 五段天色可辨 | 天光带两两 CIEDE2000 距离 **ΔE > 20**（当前 26.7） |
 | §9.2 | 五段主体占比 | 非平坦行包围盒 / 画高 **≥ 0.65**（当前 1.00） |
-| §9.2 | 截图落盘 | 五段 + 标题 + 手势 + 游戏态 |
+| §9.2 | 截图落盘 | 五段 + 标题 + 手势 + 游戏态 + 段内游玩态 + 港口/结算 + 拼图，共 15 张，全部逐字节可复现 |
 | §9.3 | 单帧 P95 | 逻辑帧 **< 8 ms**（当前 0.10 ms） |
 | §4.2 | 对象池上限 | parts ≤ 200、reefs ≤ 24、lights ≤ 12 |
-| A1 | 全程无 JS 错误 | 结束时异常列表为空 |
+| F1 | WebGL2 缺失时不报错 | 文档创建前劫持 `getContext`，webgl/webgl2 返回 `null` 后重载，`__DBG` 仍就绪且新增异常 0 |
+| F2 | 回退路径可玩 | 同一无 WebGL2 页面里 `start + tick` 后 `state = playing`、`dist > 0`（能玩，不只是能显示） |
+| A1 | 全程无 JS 错误 | 结束时异常列表为空（含回退页） |
 
 ### 三维渲染专项（人工 + 脚本）
 
 | 项 | 判据 | 证据 |
 |---|---|---|
 | WebGL2 可用 | 无头 SwiftShader 下 `getContext('webgl2')` 非空 | `--disable-gpu` 启动仍可用 |
-| 2D 回退 | 禁用 `getContext('webgl2')` 后零错误且可通关 | `docs/shots/voyage-fallback2d.png` |
+| 2D 回退 | 禁用 `getContext('webgl2')` 后零错误且可玩 | 自动断言 F1/F2 + `docs/shots/voyage-fallback2d.png` |
 | 五段可辨 | 见 `voyage-contact.png` 横向对比 | 暖橙 / 蓝夜 / 月华 / 雾灰 / 风暴黑 |
 | 渲染耗时 | headless 纯 CPU 光栅化 p50 17.3 ms；真机 GPU 远低于此 | 另加 0.62–1.0 自适应降采样兜底 |
 | 坐标一致 | 屏幕坐标反投影后与碰撞判定同位 | `screenToWater()` 与相机投影严格互逆 |
 
 ### 证据
 
-`docs/shots/voyage-*.png`：`S1`–`S5` 为确定性天色帧（暂停 + 清实体），`*-play` 为含礁石的真实游戏态，
-`contact` 为五段横向对比，`fallback2d` 为回退路径，`title`/`hint`/`port`/`result` 为各界面。
+`docs/shots/voyage-*.png` 共 15 张，**全部由 `qa-voyage.mjs` 生成且逐字节可复现**：
+`S1`–`S5` 为确定性天色帧（暂停 + 清实体），`*-play` 为含礁石/光点的真实游戏态，
+`contact` 为五段横向对比（由 S1–S5 现场合成），`fallback2d` 为无 WebGL2 的回退画面，
+`title`/`hint`/`port`/`result` 为各界面。
+
+> 截图的随机世界必须由 `seed()` 决定，而 `setDist()` 在 `title` 态会调 `startRun()`
+> 用 `Date.now()` 重新播种——因此固定种子的正确顺序是 **`reset(); start(); seed(n); setDist(m)`**。
+> 漏掉 `start()` 会让港口/结算两张图每轮都不一样（该缺陷已修，见 `docs/WORKLOG.md`）。

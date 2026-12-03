@@ -11,7 +11,7 @@
 ├── g1-line.html … g6-favor.html
 ├── docs/
 │   ├── CONVENTIONS.md      # 运行时约定（六作的唯一真源）
-│   ├── ACCEPTANCE.md       # 验收矩阵与 __DBG 钩子（含《夜航》26 条）
+│   ├── ACCEPTANCE.md       # 验收矩阵与 __DBG 钩子（含《夜航》29 条）
 │   ├── WORKLOG.md          # 工作记录：各阶段决策依据、被推翻的判断、踩过的坑
 │   ├── DESIGN-v0.2.md      # 六作 v0.2 视觉规范
 │   ├── DESIGN-voyage.md    # 《夜航》玩法 / 数值 / 视觉 / 音频
@@ -64,7 +64,7 @@ node tools/preflight.mjs          # 静态自检：外链 / viewport / touch-act
 node tools/verify-levels.mjs      # G2 关卡可解性（唯一硬门槛）
 node tools/qa.mjs                 # 通用浏览器验收 + 双视口截图
 node tools/qa-mechanics.mjs       # 各作品机制断言
-node tools/qa-voyage.mjs          # 《夜航》26 条断言（TECH §9.1/§9.2/§9.3）
+node tools/qa-voyage.mjs          # 《夜航》29 条断言（TECH §9.1/§9.2/§9.3）
 sh   tools/qa-all.sh              # 全量：以上全部 + spec/visual/motion
 SHOTS=1 sh tools/qa-all.sh        # 同上，并重写 docs/shots/ 下的验收截图
 ```
