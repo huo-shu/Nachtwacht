@@ -354,3 +354,25 @@ archive/      # 六作 + 旧入口（v0.2 冻结）
 - 十阶段全量验收全绿，《夜航》29 PASS / 0 FAIL（含归档六作）
 - release 资产下载后解压，`voyage.html` 与仓库版 `cmp` **逐字节一致**
 - 远端根目录确认只有 `index.html` / `voyage.html` / `archive/` / `docs/` / `tools/` / `README.md` / `.gitignore`
+
+### 发布时的两个环境坑
+
+1. **`git push` 被代理拦，`gh api` 却通**。推送时反复报
+   `CONNECT tunnel failed, response 502` / `schannel: server closed abruptly`，
+   连只读的 `git ls-remote` 也失败，但同一时刻 `gh api repos/...` 正常。
+   判断是代理对 git 的 smart-HTTP 端点做了限制，而不是网络断了。
+   曾尝试用 Git Data API 复刻提交（blob → tree → commit → 更新 ref）绕过，
+   但复刻出的 commit SHA 与原提交不一致（消息结尾换行/日期编码的字节差异），
+   会让本地与远端分叉，遂放弃；等代理恢复后直接 `git push` 成功。
+   **教训：能用 `git push` 就别用 API 手搓提交对象。**
+
+2. **`tar -a` 打 zip 会踩到 Git Bash 的 GNU tar**。GNU tar 不支持 `-a`，
+   还会把 `C:/...` 里的盘符当成远程主机（`Cannot connect to C: resolve failed`）。
+   必须显式用 `C:/Windows/System32/tar.exe`（bsdtar）。
+
+### 标签位置说明
+
+`v0.2` 打在 `900fd9f`（发布时的工作树），其后的 `7201471` 只改了文档
+（README 增「发布」段落、`docs/RELEASE-v0.2.md` 入库、WORKLOG 增本节），
+`voyage.html` 未变，因此 release 资产与该标签严格对应。
+不改标签：改写已发布的 ref 比"标签落后一个文档提交"更糟。
