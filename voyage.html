@@ -1172,7 +1172,13 @@ void main(){
   float tr=max(-vEmis,0.0);
   if(tr>0.0){
     float back=max(-dot(N,uSunDir),0.0);
-    col+=vCol*(uSunCol*(0.55+0.9*back)+uAmbSky*0.55)*tr;
+    // 帆布不是均匀发光体：否则夜里就是一整块灰板。上缘朝天更亮、下缘被船体遮更暗，
+    // 再叠加曲面朝向（帆是 5×5 网格向前鼓出的弧面），让褶皱与体积读得出来。
+    // 1.34–2.86 是 buildShip() 里帆的世界高度范围。
+    float vgrad=clamp((vW.y-1.34)/1.52,0.0,1.0);
+    float curv =0.55+0.45*clamp(N.z,0.0,1.0);
+    float cloth=(0.42+0.58*vgrad)*curv;
+    col+=vCol*(uSunCol*(0.55+0.9*back)+uAmbSky*0.55)*tr*cloth;
   }
   // 桅灯点光：暖光从上方洒到甲板与帆上，是船体立体感的主要来源
   vec3 lp=uLampPos-vW; float ld=length(lp);
@@ -1301,16 +1307,30 @@ function buildShip(){
   cb(-r,r,0.50,3.05,mz-r,mz+r,MAST);
   // 横桁
   cb(-0.82,0.82,2.86,2.94,mz-0.04,mz+0.04,MAST);
-  // 帆：5×5 网格，向前鼓出
-  const SX=5, SY=5, x0=-0.70, x1=0.70, y0=1.34, y1=2.86;
+  // 帆：6×5 网格，向前鼓出。矩形帆在夜景里会读成一块灰板，所以上窄下宽 + 帆脚弧形下垂
+  const SX=6, SY=5, y0=1.34, y1=2.86;
   const sailP=(u,v)=>{
-    const x=lerp(x0,x1,u), y=lerp(y0,y1,v);
-    const bulge=-0.26*(1-Math.pow((x/0.70),2))*(0.35+0.65*v);
+    const t=u*2-1;                          // -1..1
+    const hw=0.88-0.10*v;                   // 下缘 0.88、上缘 0.78（贴横桁）
+    const x=t*hw;
+    const foot=0.11*(1-t*t);                // 帆脚中垂，边缘上收
+    const y=lerp(y0,y1,v)-foot*(1-v);
+    const bulge=-0.26*(1-t*t)*(0.35+0.65*v);
     return [x,y,mz+0.02+bulge];
   };
   for (let i=0;i<SX;i++) for (let j=0;j<SY;j++){
     const u0=i/SX,u1=(i+1)/SX,v0=j/SY,v1=(j+1)/SY;
     Q.push({p:[sailP(u0,v0),sailP(u1,v0),sailP(u1,v1),sailP(u0,v1)], c:SAIL, e:-0.55, ref:[0,0,1]});
+  }
+  // 缩帆带：三道细横缝，跟随帆面曲率。给帆一条水平基准线，否则整块色板没有尺度感
+  for (const v of [0.22,0.5,0.78]){
+    for (let i=0;i<SX;i++){
+      const u0=i/SX, u1=(i+1)/SX, th=0.030, nz=0.006;
+      const a=sailP(u0,v), b=sailP(u1,v);
+      Q.push({p:[[a[0],a[1],a[2]+nz],[b[0],b[1],b[2]+nz],
+                 [b[0],b[1]+th,b[2]+nz],[a[0],a[1]+th,a[2]+nz]],
+              c:[0.52,0.60,0.70], e:-0.55, ref:[0,0,1]});
+    }
   }
   // 舵
   Q.push({p:[[0,-0.05,2.08],[0,0.42,2.08],[0,0.42,2.22],[0,-0.05,2.22]], c:HULL, ref:[1,0,0]});
