@@ -1,7 +1,15 @@
-# 《夜航》技术方案 v1.0
+# 《夜航》技术方案 v1.1
 
 > 本文是技术选型与工程的唯一真源。玩法与数值见 `docs/DESIGN-voyage.md`。
 > **每一项选型都标出处。凡标 `[原创]` 的，是没有现成方案、必须自己写的部分。**
+
+> **⚠️ v1.1 修订导读（阅读前必看）**
+>
+> 本文正文保留 v1.0 的原始论证作为决策留痕，但其中**海面渲染**部分已在实现阶段被推翻：
+> 平面描边海面改为 **WebGL2 真三维**（Gerstner 波 + 菲涅尔 + 距离雾）。
+> 涉及被取代的段落：§0 表格第 19 行、§2 表格"海面"行、§4.3 标题与正文。
+> 现行方案见 **§4.3 末的"实现修订 v1.1"块**；带 `~~删除线~~` 的行表示已废弃。
+> 其余选型（LittleJS 逻辑内核、ZzFX、固定步长、对象池、Pointer Events、localStorage）仍然有效。
 
 ---
 
@@ -16,7 +24,7 @@
 | **直接采用** | ZzFXM 音乐渲染 | MIT，442B | 需编曲数据 |
 | **借鉴范式** | 固定步长 + 累加器 | Glenn Fiedler, 2004 | 引擎已实现 |
 | **借鉴范式** | 对象池 / 池满丢弃 | Robert Nystrom | 自写 20 行 |
-| **借鉴范式** | 离屏 canvas 缓存 | Canvas 2D 标准 | 自写 30 行 |
+| ~~**借鉴范式**~~ | ~~离屏 canvas 缓存~~ → **Gerstner 波 + 解析法线** | ~~Canvas 2D 标准~~ → Tessendorf《GPU Gems 1》Ch.1 | 已废弃，见 §4.3 修订 |
 | **借鉴范式** | PWA 离线缓存 | MDN | 配置 |
 | **`[原创]`** | 五段海况调度 | 无 | 自写 |
 | **`[原创]`** | 手势分区状态机 | 无 | 自写 |
@@ -75,7 +83,7 @@ LittleJS 的输入以 `mousePos` 为核心（单指针）。本作需要**双指
 | BGM | **ZzFXM** | MIT，442B + 歌曲 ~2KB | 5 段号子 | 需学 tracker 数组格式 |
 | 逻辑步长 | **固定 60 Hz** | [Fix Your Timestep!](https://gafferongames.com/post/fix_your_timestep/) | 60/120 Hz 手感一致 | 无 |
 | 对象池 | **预分配 + 池满丢弃** | [Game Programming Patterns](https://gameprogrammingpatterns.com/object-pool.html) | 粒子/礁石/光点 | 无 |
-| 海面 | **离屏 canvas + 正弦叠加** | Canvas 2D 标准 | 每 3 帧更新 | 内存 +1 屏 |
+| 海面 | ~~**离屏 canvas + 正弦叠加**~~ → **WebGL2 Gerstner 波** | ~~Canvas 2D 标准~~ → GPU Gems 1 + three.js `Water.js` 菲涅尔（MIT） | 视锥梯形网格 112×74，顶点位移 + 解析法线 | 见 §4.3 修订 |
 | 输入 | **原生 Pointer Events** | W3C Pointer Events | 双指分区 | 自写 ~80 行 |
 | 存档 | **localStorage** | LittleJS `saveData` | 最佳距离、信任 | 5 MB 上限 |
 | 部署 | **静态文件 + Service Worker** | MDN PWA | ECS / 离线 | 无 |
@@ -173,7 +181,9 @@ function spawn(p, o){
 
 **池满丢弃是设计决策不是 bug**：风暴时宁可少几粒木屑，也不能掉帧。
 
-### 4.3 海面渲染：为什么不用 WebGL shader
+### 4.3 海面渲染：原始论证（"为什么不用 WebGL shader"，**已被推翻**）
+
+> 本节以下三段是 v1.0 的原始判断，保留作为决策留痕。**结论已被实现推翻**，现行方案见本节末尾"实现修订 v1.1"。若只想了解现状，直接跳到该修订块。
 
 三层正弦叠加 + 视差，画到离屏 canvas，每 3 帧更新一次：
 
