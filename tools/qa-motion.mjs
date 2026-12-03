@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// V4 动效存在性：注入输入后连续取 3 帧 canvas 像素哈希，断言至少两帧不同
-import { launchBrowser, collectErrors } from './cdp.mjs';
+// V4 动效存在性：注入输入后连续取帧，做全画布稀疏像素差分。
+// 原先用 12x12 网格哈希，粒度过粗：G4 的墨迹晕开、G5 的窄轨音符都落在网格间隙里，
+// 会把"在动"误判成"静止"。改为统计变化像素占比，阈值 0.02%。
+import { launchBrowser } from './cdp.mjs';
 import path from 'node:path';
 
 const GAMES = ['g1-line.html','g2-one-cell.html','g3-which-side.html',
@@ -11,17 +13,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fail = 0;
 const log = (ok, name, detail='') => { console.log(`${ok?'PASS':'FAIL'} ${name}${detail?'  '+detail:''}`); if(!ok) fail++; };
 
-// 对 canvas 采样 12x12 网格，返回简单哈希串
-const HASH = `(() => {
+// 每 4 个像素取一个，保留 RGB 高 4 位；与上一帧比对，返回变化像素占比
+const FRAME = `(function(prev){
   const cv=document.querySelector('canvas'), g=cv.getContext('2d');
-  const out=[];
-  for(let ry=0;ry<12;ry++) for(let rx=0;rx<12;rx++){
-    const x=Math.floor((rx+.5)*cv.width/12), y=Math.floor((ry+.5)*cv.height/12);
-    const d=g.getImageData(x,y,1,1).data;
-    out.push(((d[0]>>4)<<8)|((d[1]>>4)<<4)|(d[2]>>4));
-  }
-  return out.join('');
-})()`;
+  const d=g.getImageData(0,0,cv.width,cv.height).data;
+  const cur=[];
+  for(let i=0;i<d.length;i+=16) cur.push(d[i]>>4, d[i+1]>>4, d[i+2]>>4);
+  let ch=0;
+  if(prev && prev.length===cur.length) for(let i=0;i<cur.length;i++) if(cur[i]!==prev[i]) ch++;
+  window.__PREV=cur;
+  return prev && prev.length===cur.length ? ch/cur.length : -1;
+})`;
 
 const INPUT = {
   'g1-line.html': `__DBG.setHolding(true)`,
@@ -36,15 +38,19 @@ try {
   for (const name of GAMES) {
     const p = path.join(root, name);
     await b.goto('file:///' + p.replace(/\\/g,'/'));
-    await sleep(200);
-    const h0 = await b.eval(HASH);
+    await sleep(220);
+    await b.eval('window.__PREV=null');
+    await b.eval(FRAME + '(null)');
     await b.eval(INPUT[name]);
-    await sleep(50);
-    const h1 = await b.eval(HASH);
-    await sleep(90);
-    const h2 = await b.eval(HASH);
-    const distinct = new Set([h0,h1,h2]).size;
-    log(distinct >= 2, `V4 ${name} 有动效帧差`, `distinct=${distinct}/3`);
+    // G5 有 0.25s 时钟看门狗，需要多留时间
+    await sleep(400);
+    let maxPct = 0;
+    for (let i = 0; i < 5; i++) {
+      const pct = await b.eval(FRAME + '(window.__PREV)');
+      if (pct > maxPct) maxPct = pct;
+      await sleep(90);
+    }
+    log(maxPct > 0.0002, `V4 ${name} 有动效帧差`, `最大变化 ${(maxPct*100).toFixed(2)}%`);
   }
 } finally { await b.close(); }
 console.log(fail ? `\n${fail} 项未通过` : '\n动效验收全部通过');

@@ -35,7 +35,11 @@ try {
     log(Math.min(...s) < g0 - 15, 'G1 过冲仍 ≥15u', `${g0.toFixed(1)} -> ${Math.min(...s).toFixed(1)}`);
     const hasPhase = await b.eval('"phase" in __DBG.snapshot()');
     log(hasPhase, 'G1 难度阶段字段存在');
-    if (hasPhase) log(['巡航','增压','极限'].includes(JSON.parse(await snap()).phase), 'G1 阶段取值合法');
+    if (hasPhase) {
+      const p = JSON.parse(await snap()).phase;
+      log([0,1,2].includes(p), 'G1 阶段取值合法', `phase=${p}`);
+      log(['巡航','增压','极限'].includes(await b.eval('document.getElementById("ePhase").textContent')), 'G1 阶段中文标签合法');
+    }
     const hasNM = await b.eval('"nearMiss" in __DBG.snapshot()');
     log(hasNM, 'G1 nearMiss 计数可用');
   }
@@ -105,7 +109,7 @@ try {
     const s = JSON.parse(await snap());
     log(typeof s.rating !== 'undefined', 'G5 rating 字段存在', String(s.rating));
     log(typeof s.holdNotes !== 'undefined', 'G5 holdNotes 字段存在', String(s.holdNotes));
-    const w = await b.eval('WORLD.w'), h = await b.eval('WORLD.h');
+    const w = s.world.w, h = s.world.h;
     log(h > w, 'G5 世界已改竖版', `${w}x${h}`);
   }
 
