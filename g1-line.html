@@ -3,47 +3,76 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>别碰那条线</title>
+<title>别碰那条线 · 高压警戒</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
-  html,body{width:100%;height:100%;overflow:hidden;background:#0b0d12;
+  html,body{width:100%;height:100%;overflow:hidden;background:#07080B;
     touch-action:none;-webkit-tap-highlight-color:transparent;
     user-select:none;-webkit-user-select:none;
-    font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;color:#e8edf5}
+    font-family:ui-monospace,"SF Mono",Consolas,monospace;color:#E6E9F0}
   #cv{display:block;width:100%;height:100%;touch-action:none}
   #hud{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;
-    padding:14px 18px;font-size:14px;letter-spacing:.4px;pointer-events:none}
-  #hud .num{font-variant-numeric:tabular-nums;font-weight:600}
-  #hud .near{color:#ffb02e}
-  .hidden{display:none!important}
-  #end{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
-    justify-content:center;gap:20px;background:rgba(11,13,18,.88)}
-  #end .main{font-size:66px;font-weight:700;color:#ff3b4e;line-height:1;font-variant-numeric:tabular-nums}
-  #end .main small{font-size:22px;color:#ff8b96;font-weight:500}
-  #end .sub{font-size:15px;color:#aab3c5;text-align:center;line-height:1.8;font-variant-numeric:tabular-nums}
-  .btn{min-height:44px;padding:0 30px;border-radius:10px;border:1px solid rgba(255,255,255,.2);
-    background:rgba(255,255,255,.08);color:#e8edf5;font-size:16px;font-family:inherit;
-    display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
-  #btnAgain{background:#ff3b4e;border-color:#ff3b4e;color:#fff;font-weight:600}
+    align-items:flex-start;padding:calc(12px + env(safe-area-inset-top)) 16px;
+    font-size:13px;letter-spacing:.4px;pointer-events:none}
+  #hud .num{font-weight:700;color:#F5C542;font-variant-numeric:tabular-nums}
+  #hud .lab{color:rgba(230,233,240,.5);font-size:11px}
+  #hud .mult{font-size:15px;color:#F5C542;font-weight:700;font-variant-numeric:tabular-nums}
+  #hud .col{display:flex;flex-direction:column;gap:2px}
+  #hud .col.r{align-items:flex-end}
+  /* 结算报告单：自下推入 260ms */
+  #end{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:rgba(7,8,11,.72);opacity:0;pointer-events:none;transition:opacity 180ms}
+  #end.show{opacity:1;pointer-events:auto}
+  .report{width:min(92%,360px);background:#12151C;border:2px solid #F5C542;
+    border-top:6px solid #F5C542;padding:20px 20px 18px;
+    box-shadow:0 18px 60px rgba(0,0,0,.7),0 0 0 1px rgba(245,197,66,.18) inset;
+    transform:translateY(110%);transition:transform 260ms cubic-bezier(.16,1,.3,1)}
+  #end.show .report{transform:translateY(0)}
+  .rep-head{display:flex;justify-content:space-between;align-items:center;
+    font-size:11px;letter-spacing:2px;color:rgba(230,233,240,.55);
+    border-bottom:1px solid #39414F;padding-bottom:8px;margin-bottom:12px}
+  .rep-head b{color:#F5C542;font-weight:700}
+  .rep-main{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+  .rep-main .v{font-size:56px;line-height:1;font-weight:700;color:#FF3B4E;
+    font-variant-numeric:tabular-nums}
+  .rep-main .u{font-size:19px;color:rgba(230,233,240,.7)}
+  .rep-main .rec{font-size:11px;color:#F5C542;border:1px solid #F5C542;padding:2px 6px;
+    letter-spacing:1px}
+  .rep-main .rec.hide{display:none}
+  @keyframes recPop{0%{transform:scale(1)}45%{transform:scale(1.28)}100%{transform:scale(1)}}
+  .rep-main .v.pop{animation:recPop 420ms cubic-bezier(.34,1.56,.64,1)}
+  .rep-sub{font-size:13px;line-height:1.9;color:rgba(230,233,240,.72);
+    font-variant-numeric:tabular-nums;border-top:1px solid #39414F;margin-top:12px;padding-top:10px}
+  .rep-sub em{font-style:normal;color:#E6E9F0;font-weight:700}
+  .rep-btns{display:flex;gap:10px;margin-top:16px}
+  .btn{flex:1;min-height:44px;border-radius:2px;border:1px solid #39414F;
+    background:transparent;color:#E6E9F0;font:600 15px/1 ui-monospace,"SF Mono",Consolas,monospace;
+    display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer;
+    letter-spacing:1px}
+  #btnAgain{background:#F5C542;border-color:#F5C542;color:#07080B}
   #dbg{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.74);
-    border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:8px 10px;
-    font:12px/1.6 "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
-    color:#8fe3c4;white-space:pre;pointer-events:none;font-variant-numeric:tabular-nums}
+    border:1px solid rgba(245,197,66,.35);border-radius:2px;padding:8px 10px;
+    font:12px/1.6 ui-monospace,"SF Mono",Consolas,monospace;color:#F5C542;
+    white-space:pre;pointer-events:none;font-variant-numeric:tabular-nums}
+  .hidden{display:none!important}
 </style>
 </head>
 <body>
 <canvas id="cv"></canvas>
 
 <div id="hud">
-  <div>存活 <span class="num" id="hT">0.0</span> 秒</div>
-  <div class="near">贴近 <span class="num" id="hN">0.0</span> 秒</div>
+  <div class="col"><span class="lab">存活时间</span><span><span class="num" id="hT">0.0</span><span class="lab"> s</span></span></div>
+  <div class="col r"><span class="lab">贴近倍率</span><span class="mult" id="hM">×1.0</span></div>
 </div>
 
-<div id="end" class="hidden">
-  <div class="main"><span id="eT">0.0</span><small> 秒</small></div>
-  <div class="sub">其中贴近 <span id="eN">0.0</span> 秒 · 最近距线 <span id="eG">0</span> u</div>
-  <button class="btn" id="btnAgain">再来一局</button>
-  <a class="btn" href="./index.html">返回入口</a>
+<div id="end">
+  <div class="report">
+    <div class="rep-head"><span>接触报告 / CONTACT REPORT</span><b id="ePhase">巡航</b></div>
+    <div class="rep-main"><span class="v" id="eT">0.0</span><span class="u">秒</span><span class="rec hide" id="eRec">新纪录</span></div>
+    <div class="rep-sub">张力分 <em id="eScore">0.0</em> · 平均倍率 <em id="eAvg">×1.0</em> · 最近距线 <em id="eG">0</em> u</div>
+    <div class="rep-sub">近失手 <em id="eNear">0</em> 次 · 个人最佳 <em id="eBest">—</em></div>
+    <div class="rep-btns"><button class="btn" id="btnAgain">再来一局</button><a class="btn" href="./index.html">返回入口</a></div>
+  </div>
 </div>
 
 <div id="dbg" class="hidden"></div>
@@ -55,37 +84,81 @@
 /* ================= 全部可调参数（单一真源） ================= */
 const TUNE = {
   world:{ w:400, h:700 },
-  block:{ B:22, x:200, homeY:200 },          // 方块：宽22，x固定200，home中心y=200（下沿211）
-  hold:{ a:2600, c:14 },                     // 按住：v+=(a-c*v)*dt → 终端速度 a/c≈185.7 u/s
-  spring:{ K:8, damp:0.96 },                 // 松开：v+=(-K*(y-home)-C*v)*dt, C=-60*ln(0.96)=2.4493
-  // 理论：ω_n=√8≈2.83，ζ=C/(2ω_n)≈0.433（仍欠阻尼）。
-  // 松手时方块已被推离 home 约 u0，相对松手点的继续下移 Δ=-u0+√(u0²+v0²/K)≈20–23u，
-  // 故必须在距线 ≥26u 处松手；按住致死仍为 0.53s（按住相位不含 K，不受影响）。
-  line:{
-    baseY:300,
-    driftAmp:26, driftPeriod:38,
-    surgeBase:30, surgeGain:55, surgeTau:40, surgePeriod:9,
-    A0:6, A1:40, ATau:45,                    // A(t): 6 → 46
-    f0:0.45, f1:0.90, fTau:60,               // f(t): 0.45 → 1.35 Hz
-    wave2:0.45, wave2Freq:2.37, wave2Phase:1.7,
-    kx:0.011, kx2:-0.023,                    // 沿 x 传播 = 蠕动
-    noiseRatio:0.25, noiseTau:0.8, noiseHz:30
-  },
-  collide:{ samples:9, gapKill:3 },          // 9点采样取最小；gap<3 即死
-  score:{ nearGap:70 },                      // gap<=70 累加“贴近秒数”
-  render:{ lineStep:4, glowExpand:12, glowAlpha:0.08,
-           coreWidth:2, dangerBand:60, trailLen:12, trailEvery:2 },
+  block:{ B:22, x:200, homeY:200 },
+  hold:{ a:2600, c:14 },                    // 按住：v+=(a-c*v)*dt，终端速度≈185.7
+  spring:{ K:8, damp:0.96 },                // 松开：v+=(-K*(y-home)-C*v)*dt, C=-60ln(0.96)
+  line:{ baseY:300, driftAmp:26, driftPeriod:38,
+         surgeBase:30, surgeGain:55, surgeTau:40,
+         A0:6, A1:40, ATau:45, f0:0.45, f1:0.90, fTau:60,
+         wave2:0.45, wave2Freq:2.37, wave2Phase:1.7,
+         kx:0.011, kx2:-0.023, noiseRatio:0.25, noiseTau:0.8, noiseHz:30 },
+  phase:[ // {end, a0,a1, f0,f1, period}  三段线性插值，切换点 A/f 天然连续
+    { end:20, a0:6,  a1:14, f0:0.45, f1:0.70, period:9 },
+    { end:45, a0:14, a1:30, f0:0.70, f1:1.05, period:8 },
+    { end:Infinity, a0:30, a1:46, f0:1.05, f1:1.35, period:6.5 }
+  ],
+  blend:0.4,                                // 切换点 0.4s 平滑过渡（仅周期；A/f 用连续拼接）
+  collide:{ samples:9, gapKill:3 },         // 9 点采样取最小；gap<3 结束
+  score:{ nearGap:70 },
+  mult:{ close:30, mid:60, closeVal:3, midVal:1.5, farVal:1 },
+  nearMiss:{ enter:8, exit:20, desat:0.15, haptic:8 },
+  visual:{ lineStep:4, dangerBand:60, trailLen:12, trailEvery:2,
+           warnLead:1.2, warnPulses:3, warnPeriod:0.4, warnBase:0.08, warnPeak:0.28,
+           tapeY:467, tapeStripe:40, tapeSkew:60, tapeSlow:0.2, tapeFast:1.2 },
   dt:1/120, maxSteps:8
 };
 const C = -60 * Math.log(TUNE.spring.damp);   // ≈2.4486，帧率无关阻尼
+const HARD = /[?&]hard=1/.test(location.search);
+TUNE.hard = HARD;
+const LITE = /[?&]lite=1/.test(location.search);
 const DEBUG = /[?&]debug=1/.test(location.search);
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* ================= 运行时骨架（逐字复用 CONVENTIONS 第2节） ================= */
+/* ================= 内联 FX（≤90 行，动效由固定步长推进） ================= */
+const FX = {
+  clamp:(v,a,b)=>v<a?a:v>b?b:v, lerp:(a,b,t)=>a+(b-a)*t, out:t=>1-Math.pow(1-t,3),
+  tw:[], parts:[], ions:[], shakeT:0, shakeD:0, shakeM:0, flashT:0, flashD:0, flashA:0,
+  tween(o,k,to,ms){ this.tw.push({o,k,a:o[k],b:to,t:0,d:ms/1000}); },
+  shake(m,ms){ if(REDUCED)return; this.shakeM=m; this.shakeD=ms/1000; this.shakeT=this.shakeD; },
+  flash(a,ms){ this.flashA=a; this.flashD=ms/1000; this.flashT=this.flashD; },
+  haptic(ms){ if(!REDUCED && navigator.vibrate) navigator.vibrate(ms); },
+  burst(x,y,n,o){ o=o||{}; for(let i=0;i<n;i++){
+    if(this.parts.length>=24) this.parts.shift();
+    const a=Math.random()*6.2832, s=(o.speed||150)*(.35+Math.random()*.65);
+    const p={x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-(o.up||0),g:o.g==null?260:o.g,
+      life:(o.life||.6)*(.6+Math.random()*.6),c:o.c||'#FF3B4E',r:(o.r||3)*(.6+Math.random()*.7)};
+    p.max=p.life; this.parts.push(p);
+  } },
+  ion(x,y){ if(REDUCED)return; if(this.ions.length>=24)this.ions.shift();
+    this.ions.push({x,y,vx:(Math.random()-.5)*12,vy:-(24+Math.random()*16),life:.5,max:.5}); },
+  step(dt){
+    for(let i=this.tw.length-1;i>=0;i--){ const w=this.tw[i]; w.t+=dt;
+      const p=this.clamp(w.t/w.d,0,1); w.o[w.k]=this.lerp(w.a,w.b,this.out(p));
+      if(p>=1)this.tw.splice(i,1); }
+    if(this.shakeT>0)this.shakeT=Math.max(0,this.shakeT-dt);
+    if(this.flashT>0)this.flashT=Math.max(0,this.flashT-dt);
+    for(let i=this.parts.length-1;i>=0;i--){ const p=this.parts[i]; p.life-=dt;
+      if(p.life<=0){this.parts.splice(i,1);continue;} p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=p.g*dt; }
+    for(let i=this.ions.length-1;i>=0;i--){ const q=this.ions[i]; q.life-=dt;
+      if(q.life<=0){this.ions.splice(i,1);continue;} q.x+=q.vx*dt; q.y+=q.vy*dt; }
+  },
+  offset(){ if(this.shakeT<=0||REDUCED)return[0,0];
+    const p=this.shakeT/this.shakeD, m=this.shakeM*p;
+    return[(Math.random()*2-1)*m,(Math.random()*2-1)*m]; },
+  drawIons(){ if(REDUCED)return; for(const q of this.ions){ ctx.globalAlpha=this.clamp(q.life/q.max,0,1)*.8;
+    ctx.fillStyle='#FFD9DC'; ctx.fillRect(q.x-1,q.y-1,2,2); } ctx.globalAlpha=1; },
+  drawParts(){ if(REDUCED)return; for(const p of this.parts){ ctx.globalAlpha=this.clamp(p.life/p.max,0,1);
+    ctx.fillStyle=p.c; ctx.fillRect(p.x-p.r/2,p.y-p.r/2,p.r,p.r); } ctx.globalAlpha=1; },
+  drawFlash(){ if(this.flashT<=0)return; ctx.fillStyle='rgba(255,255,255,'+
+    (this.flashA*this.flashT/this.flashD).toFixed(3)+')'; ctx.fillRect(0,0,viewW,viewH); }
+};
+
+/* ================= 运行时骨架 ================= */
 const WORLD = TUNE.world;
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d', { alpha:false });
 let scale = 1, ox = 0, oy = 0, viewW = 0, viewH = 0;
 function resize(){
-  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const dpr = Math.min(devicePixelRatio || 1, LITE ? 1 : 2);
   const cw = innerWidth, ch = innerHeight;
   viewW = cw; viewH = ch;
   cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
@@ -96,49 +169,86 @@ function resize(){
 }
 addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 120));
 
-function toWorld(e){
-  const r = cv.getBoundingClientRect();
-  return { x: (e.clientX - r.left - ox) / scale, y: (e.clientY - r.top - oy) / scale };
-}
-
 /* ================= 状态 ================= */
 let t = 0, y = TUNE.block.homeY, v = 0;
 let gap = 0, minGap = 0, nearTime = 0;
-let holding = false, dead = false, paused = false;
-let hintAlpha = 1, hintFading = false;       // 首屏极淡提示，首次 press 后 0.5s 淡出
+let holding = false, dead = false, paused = false, hitStop = 0;
+let hintAlpha = 1, hintFading = false;
 let trail = [], trailTick = 0;
 let noiseVal = 0, noiseTarget = 0, noiseTimer = 0;
-let acc = 0, last = performance.now();
-let fps = 60, lastSteps = 0;
+let surgePhase = 0, surgeVal = 0, tapeX = 0;
+let nearArmed = false, nearMiss = 0, desat = 0, multSum = 0, mult = 1, maxMult = 1;
+let acc = 0, last = performance.now(), fps = 60, lastSteps = 0;
+const vis = { flame:0.4, sink:0 };
 
 const L = TUNE.line, B = TUNE.block.B;
-const hT = document.getElementById('hT'), hN = document.getElementById('hN');
+const hT = document.getElementById('hT'), hM = document.getElementById('hM');
 const endEl = document.getElementById('end');
-const eT = document.getElementById('eT'), eN = document.getElementById('eN'), eG = document.getElementById('eG');
+const eT = document.getElementById('eT'), eScore = document.getElementById('eScore');
+const eAvg = document.getElementById('eAvg'), eG = document.getElementById('eG');
+const eNear = document.getElementById('eNear'), eBest = document.getElementById('eBest');
+const ePhase = document.getElementById('ePhase'), eRec = document.getElementById('eRec');
 const dbgEl = document.getElementById('dbg');
 if (DEBUG) dbgEl.classList.remove('hidden');
 
-/* ================= 警戒线数学 ================= */
-function Aof(t){ return L.A0 + L.A1 * (1 - Math.exp(-t / L.ATau)); }
-function fof(t){ return L.f0 + L.f1 * (1 - Math.exp(-t / L.fTau)); }
-function surge(t){
-  const S = L.surgeBase + L.surgeGain * (1 - Math.exp(-t / L.surgeTau));
-  const s = Math.max(0, Math.sin(2 * Math.PI * t / L.surgePeriod));
-  return -S * s * s * s;
+/* ================= 三段难度：纯函数，便于断言连续性 ================= */
+function phaseIndex(tt){ return tt < TUNE.phase[0].end ? 0 : tt < TUNE.phase[1].end ? 1 : 2; }
+function Aof(tt){
+  const i = phaseIndex(tt), p = TUNE.phase[i];
+  const span = p.end - (i === 0 ? 0 : TUNE.phase[i-1].end);
+  let a;
+  if (i < 2) a = p.a0 + (p.a1 - p.a0) * ((tt - (i === 0 ? 0 : TUNE.phase[i-1].end)) / span);
+  else a = p.a0 + (p.a1 - p.a0) * (1 - Math.exp(-(tt - TUNE.phase[1].end) / 30));
+  return HARD ? a * 1.25 : a;
 }
-function lineY(x, t, A, f){
-  const drift = L.driftAmp * Math.sin(2 * Math.PI * t / L.driftPeriod) + surge(t);
-  const w1 = A * Math.sin(2 * Math.PI * f * t + L.kx * x);
-  const w2 = L.wave2 * A * Math.sin(2 * Math.PI * L.wave2Freq * f * t + L.kx2 * x + L.wave2Phase);
+function fof(tt){
+  const i = phaseIndex(tt), p = TUNE.phase[i];
+  const span = p.end - (i === 0 ? 0 : TUNE.phase[i-1].end);
+  let f;
+  if (i < 2) f = p.f0 + (p.f1 - p.f0) * ((tt - (i === 0 ? 0 : TUNE.phase[i-1].end)) / span);
+  else f = p.f0 + (p.f1 - p.f0) * (1 - Math.exp(-(tt - TUNE.phase[1].end) / 30));
+  return HARD ? f * 1.25 : f;
+}
+function periodAt(tt){
+  const w = TUNE.blend / 2, ph = TUNE.phase;
+  let p = ph[0].period;
+  if (tt >= ph[0].end - w && tt < ph[0].end + w)
+    p = FX.lerp(ph[0].period, ph[1].period, (tt - (ph[0].end - w)) / TUNE.blend);
+  else if (tt >= ph[1].end - w && tt < ph[1].end + w)
+    p = FX.lerp(ph[1].period, ph[2].period, (tt - (ph[1].end - w)) / TUNE.blend);
+  else if (tt >= ph[1].end + w) p = ph[2].period;
+  else if (tt >= ph[0].end + w) p = ph[1].period;
+  return HARD ? p * 0.8 : p;
+}
+function multFor(g){ return g < TUNE.mult.close ? TUNE.mult.closeVal : g < TUNE.mult.mid ? TUNE.mult.midVal : TUNE.mult.farVal; }
+
+/* ================= 警戒线数学（surge 用连续相位累加，周期切换不跳变） ================= */
+function stepSurge(dt){
+  surgePhase += dt / periodAt(t);
+  if (surgePhase > 4096) surgePhase -= Math.floor(surgePhase);
+  const S = L.surgeBase + L.surgeGain * (1 - Math.exp(-t / L.surgeTau));
+  const s = Math.sin(2 * Math.PI * surgePhase);
+  surgeVal = -S * s * s * s;
+}
+function surgeWarn(){
+  const per = periodAt(t);
+  const frac = (0.25 - (surgePhase % 1) + 1) % 1;
+  const dtp = frac * per;                       // 距离下一次浪尖
+  if (dtp > TUNE.visual.warnLead) return 0;
+  const w = TUNE.visual.warnLead - dtp;         // 0→1.2
+  return Math.max(0, Math.sin(Math.PI * ((w % TUNE.visual.warnPeriod) / TUNE.visual.warnPeriod)));
+}
+function lineY(x, tt, A, f){
+  const drift = L.driftAmp * Math.sin(2 * Math.PI * tt / L.driftPeriod) + surgeVal;
+  const w1 = A * Math.sin(2 * Math.PI * f * tt + L.kx * x);
+  const w2 = L.wave2 * A * Math.sin(2 * Math.PI * L.wave2Freq * f * tt + L.kx2 * x + L.wave2Phase);
   return L.baseY + drift + w1 + w2 + noiseVal;
 }
-function minLineY(t, A, f){
+function minLineY(tt, A, f){
   let m = Infinity;
-  const x0 = TUNE.block.x - B / 2;
-  const n = TUNE.collide.samples;
+  const x0 = TUNE.block.x - B / 2, n = TUNE.collide.samples;
   for (let i = 0; i < n; i++){
-    const x = x0 + B * (i / (n - 1));
-    const val = lineY(x, t, A, f);
+    const val = lineY(x0 + B * (i / (n - 1)), tt, A, f);
     if (val < m) m = val;
   }
   return m;
@@ -146,36 +256,38 @@ function minLineY(t, A, f){
 function stepNoise(dt, A){
   noiseTimer += dt;
   const interval = 1 / L.noiseHz;
-  while (noiseTimer >= interval){
-    noiseTimer -= interval;
-    noiseTarget = (Math.random() * 2 - 1) * L.noiseRatio * A;
-  }
-  const alpha = 1 - Math.exp(-dt / L.noiseTau);
-  noiseVal += (noiseTarget - noiseVal) * alpha;
+  while (noiseTimer >= interval){ noiseTimer -= interval; noiseTarget = (Math.random()*2-1)*L.noiseRatio*A; }
+  noiseVal += (noiseTarget - noiseVal) * (1 - Math.exp(-dt / L.noiseTau));
 }
 
-/* ================= 固定步长物理 ================= */
+/* ================= 固定步长物理（两相方程原样保留） ================= */
 function step(dt){
-  if (dead) return;                          // 结束后冻结逻辑
-  if (hintFading && hintAlpha > 0) hintAlpha = Math.max(0, hintAlpha - dt * 2);  // 0.5s 淡出
+  if (dead) return;
+  if (hintFading && hintAlpha > 0) hintAlpha = Math.max(0, hintAlpha - dt * 2);
   t += dt;
   const A = Aof(t), f = fof(t);
-  stepNoise(dt, A);
+  stepSurge(dt); stepNoise(dt, A);
 
-  if (holding) v += (TUNE.hold.a - TUNE.hold.c * v) * dt;   // 按住：加速逼近终端速度
-  else         v += (-TUNE.spring.K * (y - TUNE.block.homeY) - C * v) * dt; // 松开：欠阻尼弹簧回弹
-
+  if (holding) v += (TUNE.hold.a - TUNE.hold.c * v) * dt;
+  else         v += (-TUNE.spring.K * (y - TUNE.block.homeY) - C * v) * dt;
   y += v * dt;
 
   trailTick++;
-  if (trailTick % TUNE.render.trailEvery === 0){
-    trail.push(y);
-    if (trail.length > TUNE.render.trailLen) trail.shift();
-  }
+  if (trailTick % TUNE.visual.trailEvery === 0){ trail.push(y); if (trail.length > TUNE.visual.trailLen) trail.shift(); }
 
   gap = minLineY(t, A, f) - (y + B / 2);
   if (gap < minGap) minGap = gap;
   if (gap <= TUNE.score.nearGap) nearTime += dt;
+
+  mult = multFor(gap); multSum += mult * dt; if (mult > maxMult) maxMult = mult;
+  const danger = FX.clamp(1 - gap / TUNE.mult.mid, 0, 1);
+  tapeX = (tapeX + FX.lerp(TUNE.visual.tapeSlow, TUNE.visual.tapeFast, danger) * WORLD.w * dt) % TUNE.visual.tapeStripe;
+
+  if (gap < TUNE.nearMiss.enter) nearArmed = true;
+  else if (nearArmed && gap > TUNE.nearMiss.exit){
+    nearArmed = false; nearMiss++;
+    desat = TUNE.nearMiss.desat; FX.haptic(TUNE.nearMiss.haptic);
+  }
   if (gap < TUNE.collide.gapKill) die();
 }
 
@@ -183,157 +295,290 @@ function frame(now){
   let ft = (now - last) / 1000; last = now;
   if (ft > 0.25) ft = 0.25;
   if (ft > 0) fps = fps * 0.9 + (1 / ft) * 0.1;
-  if (paused){ acc = 0; render(0); requestAnimationFrame(frame); return; }
+  if (desat > 0) desat = Math.max(0, desat - ft);
+  if (paused){ acc = 0; FX.step(ft); render(0); requestAnimationFrame(frame); return; }
+  if (hitStop > 0){ hitStop = Math.max(0, hitStop - ft); FX.step(ft); render(0); requestAnimationFrame(frame); return; }
   acc += ft;
   let n = 0;
-  while (acc >= TUNE.dt && n < TUNE.maxSteps) { step(TUNE.dt); acc -= TUNE.dt; n++; }
+  while (acc >= TUNE.dt && n < TUNE.maxSteps){ step(TUNE.dt); acc -= TUNE.dt; n++; }
   if (n === TUNE.maxSteps) acc = 0;
   lastSteps = n;
+  FX.step(ft);
   render(acc / TUNE.dt);
   requestAnimationFrame(frame);
 }
 
 /* ================= 渲染 ================= */
 function rr(x, yy, w, h, r){
-  ctx.beginPath();
-  ctx.moveTo(x + r, yy);
+  ctx.beginPath(); ctx.moveTo(x + r, yy);
   ctx.lineTo(x + w - r, yy); ctx.quadraticCurveTo(x + w, yy, x + w, yy + r);
   ctx.lineTo(x + w, yy + h - r); ctx.quadraticCurveTo(x + w, yy + h, x + w - r, yy + h);
   ctx.lineTo(x + r, yy + h); ctx.quadraticCurveTo(x, yy + h, x, yy + h - r);
-  ctx.lineTo(x, yy + r); ctx.quadraticCurveTo(x, yy, x + r, yy);
-  ctx.closePath();
+  ctx.lineTo(x, yy + r); ctx.quadraticCurveTo(x, yy, x + r, yy); ctx.closePath();
 }
 
-function render(alpha){
-  ctx.fillStyle = '#0b0d12';
-  ctx.fillRect(0, 0, viewW, viewH);
+function drawTape(){
+  const v = TUNE.visual, W = WORLD.w;
   ctx.save();
-  ctx.translate(ox, oy);
-  ctx.scale(scale, scale);
-  const W = WORLD.w;
-  const A = Aof(t), f = fof(t);
-
-  // home 参考线：让“弹簧要回到这里”可读
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-  ctx.lineWidth = 1; ctx.setLineDash([4, 6]);
-  ctx.beginPath(); ctx.moveTo(0, TUNE.block.homeY); ctx.lineTo(W, TUNE.block.homeY); ctx.stroke();
-  ctx.setLineDash([]);
-
-  // 首屏极淡操作提示：按住后淡出，无弹窗、无长文案
-  if (hintAlpha > 0){
-    ctx.font = '14px "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(232,237,245,' + (0.32 * hintAlpha).toFixed(3) + ')';
-    ctx.fillText('按住靠近 · 松手会冲过头', W / 2, 140);
-  }
-
-  // 采样折线（间隔 4u）
-  const pts = [];
-  for (let x = 0; x <= W; x += TUNE.render.lineStep) pts.push([x, lineY(x, t, A, f)]);
-
-  // 线下方 60u 竖向渐变危险带
-  let avgY = 0;
-  for (let i = 0; i < pts.length; i++) avgY += pts[i][1];
-  avgY /= pts.length;
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-  for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(pts[i][0], pts[i][1] + TUNE.render.dangerBand);
-  ctx.closePath();
-  const band = ctx.createLinearGradient(0, avgY, 0, avgY + TUNE.render.dangerBand);
-  band.addColorStop(0, 'rgba(255,59,78,0.24)');
-  band.addColorStop(1, 'rgba(255,59,78,0)');
-  ctx.fillStyle = band; ctx.fill();
-
-  // 双层 glow + 2u 实线
-  function traceLine(){
+  ctx.beginPath(); ctx.rect(0, v.tapeY, W, WORLD.h - v.tapeY); ctx.clip();
+  ctx.fillStyle = '#0A0B0E'; ctx.fillRect(0, v.tapeY, W, WORLD.h - v.tapeY);
+  const off = (tapeX % v.tapeStripe + v.tapeStripe) % v.tapeStripe;
+  for (let i = -2; i <= W / v.tapeStripe + 2; i++){
+    const x = i * v.tapeStripe - off;
+    ctx.fillStyle = '#F5C542';
     ctx.beginPath();
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.moveTo(x, v.tapeY); ctx.lineTo(x + v.tapeStripe/2, v.tapeY);
+    ctx.lineTo(x + v.tapeStripe/2 - v.tapeSkew, WORLD.h); ctx.lineTo(x - v.tapeSkew, WORLD.h);
+    ctx.closePath(); ctx.fill();
   }
-  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  traceLine();
-  ctx.strokeStyle = 'rgba(255,59,78,' + TUNE.render.glowAlpha + ')';
-  ctx.lineWidth = TUNE.render.glowExpand * 2; ctx.stroke();
-  traceLine();
-  ctx.strokeStyle = 'rgba(255,59,78,0.20)';
-  ctx.lineWidth = 8; ctx.stroke();
-  traceLine();
-  ctx.strokeStyle = '#ff3b4e';
-  ctx.lineWidth = TUNE.render.coreWidth; ctx.stroke();
+  ctx.fillStyle = '#39414F'; ctx.fillRect(0, v.tapeY, W, 2);
+  ctx.fillStyle = 'rgba(245,197,66,.28)';
+  for (let x = 0; x < W; x += 8) ctx.fillRect(x, v.tapeY + 4, 3, 2);
+  ctx.restore();
+}
 
-  // 方块后拖 12 帧轨迹（透明度递减，看见速度的唯一通道）
-  const bx = TUNE.block.x;
+function drawInstruments(A, f){
+  const W = WORLD.w, prox = FX.clamp(1 - gap / TUNE.score.nearGap, 0, 1);
+  // 左上：270° 环形刻度盘
+  const cx = 66, cy = 74, r = 42, a0 = Math.PI * 0.75, sweep = Math.PI * 1.5;
+  ctx.lineCap = 'butt';
+  ctx.beginPath(); ctx.arc(cx, cy, r, a0, a0 + sweep);
+  ctx.strokeStyle = '#39414F'; ctx.lineWidth = 6; ctx.stroke();
+  for (let i = 0; i <= 18; i++){
+    const a = a0 + sweep * (i / 18), big = i % 3 === 0;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (r - 10), cy + Math.sin(a) * (r - 10));
+    ctx.lineTo(cx + Math.cos(a) * (r - (big ? 16 : 13)), cy + Math.sin(a) * (r - (big ? 16 : 13)));
+    ctx.strokeStyle = i / 18 <= prox ? '#F5C542' : 'rgba(230,233,240,.28)';
+    ctx.lineWidth = big ? 2 : 1; ctx.stroke();
+  }
+  const pa = a0 + sweep * prox;
+  ctx.beginPath(); ctx.arc(cx, cy, r, a0, a0 + sweep * prox);
+  ctx.strokeStyle = prox > .7 ? '#FF3B4E' : '#F5C542'; ctx.lineWidth = 6; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(pa) * (r - 6), cy + Math.sin(pa) * (r - 6));
+  ctx.strokeStyle = '#E6E9F0'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, 4, 0, 6.2832); ctx.fillStyle = '#39414F'; ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '700 15px ui-monospace,Consolas,monospace';
+  ctx.fillStyle = gap < 25 && Math.random() < .5 ? '#FF3B4E' : '#E6E9F0';
+  const jit = gap < 60 ? (Math.random()*2-1)*0.3 : 0;
+  ctx.fillText((gap + jit).toFixed(1), cx, cy + 20);
+  ctx.font = '10px ui-monospace,Consolas,monospace';
+  ctx.fillStyle = 'rgba(230,233,240,.45)'; ctx.fillText('GAP u', cx, cy + 36);
+
+  // 右上：0–100 竖条
+  const bx = 328, by = 30, bw = 16, bh = 88;
+  ctx.fillStyle = '#12151C'; ctx.fillRect(bx, by, bw, bh);
+  ctx.strokeStyle = '#39414F'; ctx.lineWidth = 1; ctx.strokeRect(bx + .5, by + .5, bw, bh);
+  for (let i = 0; i <= 10; i++){
+    const yy = by + bh * (i / 10);
+    ctx.fillStyle = 'rgba(230,233,240,.3)'; ctx.fillRect(bx - 6, yy, 4, 1);
+  }
+  const fh = bh * prox;
+  const g = ctx.createLinearGradient(0, by + bh, 0, by);
+  g.addColorStop(0, '#F5C542'); g.addColorStop(1, prox > .7 ? '#FF3B4E' : '#F5C542');
+  ctx.fillStyle = g; ctx.fillRect(bx, by + bh - fh, bw, fh);
+  ctx.textAlign = 'right'; ctx.font = '10px ui-monospace,Consolas,monospace';
+  ctx.fillStyle = 'rgba(230,233,240,.5)';
+  ctx.fillText('100', bx - 10, by + 4); ctx.fillText('0', bx - 10, by + bh + 4);
+  ctx.textAlign = 'center'; ctx.fillText('贴近', bx + bw/2, by + bh + 16);
+
+  // 阶段 / 频率读数
+  ctx.textAlign = 'center'; ctx.font = '10px ui-monospace,Consolas,monospace';
+  ctx.fillStyle = 'rgba(230,233,240,.42)';
+  ctx.fillText(['巡航 / CRUISE','增压 / BOOST','极限 / LIMIT'][phaseIndex(t)], W/2, 24);
+  ctx.fillText('A ' + A.toFixed(1) + '   f ' + f.toFixed(2) + 'Hz', W/2, 38);
+}
+
+function drawLine(A, f){
+  const W = WORLD.w, step = TUNE.visual.lineStep;
+  const pts = [];
+  for (let x = 0; x <= W; x += step) pts.push([x, lineY(x, t, A, f)]);
+  let avgY = 0; for (const p of pts) avgY += p[1]; avgY /= pts.length;
+  // 危险带
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(pts[i][0], pts[i][1] + TUNE.visual.dangerBand);
+  ctx.closePath();
+  const band = ctx.createLinearGradient(0, avgY, 0, avgY + TUNE.visual.dangerBand);
+  band.addColorStop(0, 'rgba(255,59,78,.22)'); band.addColorStop(1, 'rgba(255,59,78,0)');
+  ctx.fillStyle = band; ctx.fill();
+  // 三层描边
+  const wa = surgeWarn();
+  function trace(){ ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); }
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  trace(); ctx.strokeStyle = 'rgba(255,59,78,.40)'; ctx.lineWidth = 8; ctx.stroke();
+  trace(); ctx.strokeStyle = '#FF3B4E'; ctx.lineWidth = 3; ctx.stroke();
+  const ha = FX.lerp(TUNE.visual.warnBase, TUNE.visual.warnPeak, FX.clamp(wa, 0, 1));
+  trace(); ctx.strokeStyle = 'rgba(255,217,220,' + ha.toFixed(3) + ')'; ctx.lineWidth = 1; ctx.stroke();
+  // 电离粒子：每帧 1–2 个，池上限 24
+  if (!REDUCED){ const k = 1 + (Math.random() < .5 ? 1 : 0);
+    for (let i = 0; i < k; i++){ const p = pts[(Math.random() * pts.length) | 0]; FX.ion(p[0], p[1]); } }
+  FX.drawIons();
+}
+
+function drawCabin(){
+  const bx = TUNE.block.x, by = y + vis.sink;
+  const prox = FX.clamp(1 - gap / TUNE.score.nearGap, 0, 1);
+  // 12 帧热成像残影
   for (let i = 0; i < trail.length; i++){
     const a = (i + 1) / trail.length;
-    ctx.fillStyle = 'rgba(232,237,245,' + (0.04 + 0.34 * a).toFixed(3) + ')';
-    ctx.beginPath();
-    ctx.arc(bx, trail[i], B * 0.30 * (0.55 + 0.45 * a), 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillStyle = 'rgba(255,' + Math.round(140 - 90*a) + ',' + Math.round(60 - 40*a) + ',' + (0.05 + 0.16*a).toFixed(3) + ')';
+    rr(bx - B*0.45, trail[i] + vis.sink - B*0.45, B*0.9, B*0.9, 3); ctx.fill();
   }
-
-  // 方块：越贴近线越由绿转红
-  const prox = 1 - Math.min(1, Math.max(0, gap / TUNE.score.nearGap));
-  const cr = Math.round(56 + (255 - 56) * prox);
-  const cg = Math.round(211 + (59 - 211) * prox);
-  const cb = Math.round(159 + (78 - 159) * prox);
-  const col = 'rgb(' + cr + ',' + cg + ',' + cb + ')';
-  ctx.shadowColor = 'rgba(' + cr + ',' + cg + ',' + cb + ',0.65)';
-  ctx.shadowBlur = 18;
-  ctx.fillStyle = col;
-  rr(bx - B / 2, y - B / 2, B, B, 4); ctx.fill();
-  ctx.shadowBlur = 0;
-
+  // 推进器火焰：长度 0.4+|v|/185，按下 0.4→1.0
+  const fl = (0.4 + Math.abs(v) / 185) * 30 * vis.flame;
+  const fg = ctx.createLinearGradient(0, by + B/2, 0, by + B/2 + fl);
+  fg.addColorStop(0, 'rgba(245,197,66,.95)'); fg.addColorStop(.5, 'rgba(255,120,60,.6)');
+  fg.addColorStop(1, 'rgba(255,59,78,0)');
+  ctx.fillStyle = fg;
+  ctx.beginPath(); ctx.moveTo(bx - 6, by + B/2 - 1); ctx.lineTo(bx + 6, by + B/2 - 1);
+  ctx.lineTo(bx, by + B/2 + fl); ctx.closePath(); ctx.fill();
+  // 舱体：钢灰 → 危险红
+  const cr = Math.round(57 + (255-57)*prox), cg = Math.round(65 + (59-65)*prox), cb = Math.round(79 + (78-79)*prox);
+  ctx.save();
+  ctx.shadowColor = 'rgba(' + cr + ',' + cg + ',' + cb + ',.65)'; ctx.shadowBlur = 16;
+  ctx.fillStyle = 'rgb(' + cr + ',' + cg + ',' + cb + ')';
+  rr(bx - B/2, by - B/2, B, B, 2); ctx.fill();
   ctx.restore();
+  ctx.strokeStyle = 'rgba(230,233,240,.6)'; ctx.lineWidth = 1;
+  rr(bx - B/2, by - B/2, B, B, 2); ctx.stroke();
+  // 四角散热格栅
+  ctx.fillStyle = '#07080B';
+  for (const sx of [-1,1]) for (const sy of [-1,1]){
+    for (let k = 0; k < 3; k++) ctx.fillRect(bx + sx*7 - (sx<0?3:0) - 1, by + sy*7 - 2 + k*2, 4, 1);
+  }
+  ctx.fillStyle = '#F5C542'; ctx.fillRect(bx - 4, by - 1, 8, 2);
+}
 
-  // HUD（DOM 覆盖层）
-  hT.textContent = t.toFixed(1);
-  hN.textContent = nearTime.toFixed(1);
+function drawDanger(){
+  if (gap >= TUNE.mult.mid || REDUCED) return;
+  const a = (TUNE.mult.mid - gap) / TUNE.mult.mid * 0.35, W = WORLD.w, H = WORLD.h;
+  function edge(x, y, w, h, dx, dy){
+    const g = ctx.createLinearGradient(x, y, x + dx*h, y + dy*h);
+    g.addColorStop(0, 'rgba(255,59,78,' + a.toFixed(3) + ')'); g.addColorStop(1, 'rgba(255,59,78,0)');
+    ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  }
+  edge(0, 0, W, 70, 0, 1); edge(0, H-110, W, 110, 0, -1);
+  edge(0, 0, 70, H, 1, 0); edge(W-70, 0, 70, H, -1, 0);
+  // 2 条 CRT 扫描线
+  const sy = (t * 90) % H;
+  ctx.fillStyle = 'rgba(255,217,220,' + (a * .5).toFixed(3) + ')';
+  ctx.fillRect(0, sy, W, 1); ctx.fillRect(0, (sy + H/2) % H, W, 1);
+}
 
+function drawDesat(){
+  if (desat <= 0) return;
+  ctx.save(); ctx.globalCompositeOperation = 'saturation';
+  ctx.globalAlpha = Math.min(1, desat / TUNE.nearMiss.desat);
+  ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, viewW, viewH); ctx.restore();
+}
+
+let lastHud = '';
+function render(){
+  ctx.fillStyle = '#07080B'; ctx.fillRect(0, 0, viewW, viewH);
+  ctx.save();
+  const [sx, sy] = FX.offset();
+  ctx.translate(ox + sx, oy + sy); ctx.scale(scale, scale);
+  const W = WORLD.w, H = WORLD.h;
+  const A = Aof(t), f = fof(t);
+  ctx.fillStyle = '#12151C'; ctx.fillRect(0, 0, W, H);
+  // 地面网格
+  ctx.strokeStyle = 'rgba(57,65,79,.35)'; ctx.lineWidth = 1;
+  for (let x = 0; x <= W; x += 25){ ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let yy = 0; yy <= H; yy += 25){ ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(W, yy); ctx.stroke(); }
+  drawInstruments(A, f);
+  drawTape();
+  if (hintAlpha > 0){
+    ctx.font = '13px ui-monospace,Consolas,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(230,233,240,' + (0.5 * hintAlpha).toFixed(3) + ')';
+    ctx.fillText('按住靠近 · 松手会冲过头', W/2, 155);
+  }
+  drawLine(A, f);
+  drawCabin();
+  drawDanger();
+  FX.drawParts();
+  ctx.restore();
+  FX.drawFlash(); drawDesat();
+
+  const ms = '×' + mult.toFixed(1);
+  const hs = t.toFixed(1) + '|' + ms;
+  if (hs !== lastHud){ hT.textContent = t.toFixed(1); hM.textContent = ms; lastHud = hs; }
   if (DEBUG){
     dbgEl.textContent =
-      '时间 ' + t.toFixed(2) + '  间距 ' + gap.toFixed(1) + '  速度 ' + v.toFixed(1) + '\n' +
-      '状态 ' + (dead ? '结束' : holding ? '按住' : '松手') +
-      '  帧率 ' + fps.toFixed(0) + '  步数 ' + lastSteps;
+      't ' + t.toFixed(2) + '  gap ' + gap.toFixed(1) + '  v ' + v.toFixed(1) + '\n' +
+      'phase ' + phaseIndex(t) + '  A ' + A.toFixed(2) + '  f ' + f.toFixed(3) + '\n' +
+      'per ' + periodAt(t).toFixed(2) + '  mult ' + ms + '  warn ' + surgeWarn().toFixed(2) + '\n' +
+      'nearMiss ' + nearMiss + '  hard ' + (HARD?'Y':'N') + '  fps ' + fps.toFixed(0) + '  steps ' + lastSteps;
   }
 }
 
-/* ================= 结束 / 重开 ================= */
+/* ================= 存档 / 结算 / 重开 ================= */
+function loadBest(){
+  try {
+    const o = JSON.parse(localStorage.getItem('webgame.v1.line.best') || 'null');
+    if (o && isFinite(o.survival) && o.survival >= 0)
+      return { survival:+o.survival, nearRate:+o.nearRate || 0, maxMult:+o.maxMult || 1, nearMiss:o.nearMiss|0 };
+  } catch(e){}
+  return { survival:0, nearRate:0, maxMult:1, nearMiss:0 };
+}
+function saveBest(b){ try { localStorage.setItem('webgame.v1.line.best', JSON.stringify(b)); } catch(e){} }
 function showEnd(){
+  const avg = t > 0 ? multSum / t : 1, tension = t * avg, nearRate = nearMiss / Math.max(1, t);
+  const best = loadBest(), isNew = t > best.survival + 1e-6;
+  if (isNew) saveBest({ survival:t, nearRate, maxMult, nearMiss });
   eT.textContent = t.toFixed(1);
-  eN.textContent = nearTime.toFixed(1);
+  eScore.textContent = tension.toFixed(1);
+  eAvg.textContent = '×' + avg.toFixed(1);
   eG.textContent = Math.max(0, minGap).toFixed(0);
-  endEl.classList.remove('hidden');
+  eNear.textContent = nearMiss;
+  eBest.textContent = loadBest().survival.toFixed(1) + 's';
+  ePhase.textContent = ['巡航','增压','极限'][phaseIndex(t)];
+  eRec.classList.toggle('hide', !isNew);
+  eT.classList.remove('pop'); void eT.offsetWidth; if (isNew) eT.classList.add('pop');
+  endEl.classList.add('show');
 }
 function die(){
   if (dead) return;
-  dead = true; holding = false;
+  dead = true; holding = false; hitStop = 0.06;
+  FX.shake(6, 220); FX.flash(0.14, 220);
+  FX.burst(TUNE.block.x, y, 18, { c:'#FF3B4E', speed:170, r:3 });
   showEnd();
 }
 function reset(){
   y = TUNE.block.homeY; v = 0; t = 0; nearTime = 0;
-  holding = false; dead = false; trail = []; trailTick = 0;
+  holding = false; dead = false; hitStop = 0; trail = []; trailTick = 0;
   hintAlpha = 1; hintFading = false;
   noiseVal = 0; noiseTarget = 0; noiseTimer = 0;
-  gap = minLineY(0, Aof(0), fof(0)) - (y + B / 2);
-  minGap = gap;
-  acc = 0;
-  endEl.classList.add('hidden');
+  surgePhase = 0; surgeVal = 0; tapeX = 0;
+  nearArmed = false; nearMiss = 0; desat = 0; multSum = 0; mult = 1; maxMult = 1;
+  vis.flame = 0.4; vis.sink = 0; FX.tw.length = 0; FX.parts.length = 0; FX.ions.length = 0;
+  FX.shakeT = 0; FX.flashT = 0;
+  gap = minLineY(0, Aof(0), fof(0)) - (y + B/2); minGap = gap; acc = 0;
+  endEl.classList.remove('show'); eT.classList.remove('pop');
+  lastHud = '';
 }
 
 /* ================= 输入 ================= */
-function press(){ if (!dead){ holding = true; hintFading = true; } }
+function press(){
+  if (dead) return;
+  holding = true; hintFading = true;
+  FX.tween(vis, 'flame', 1.0, 120); FX.tween(vis, 'sink', 2, 120);
+}
+function release(){
+  if (!holding || dead) return;
+  holding = false; vis.sink = -3;
+  FX.tween(vis, 'flame', 0.4, 180); FX.tween(vis, 'sink', 0, 180);
+}
 cv.addEventListener('pointerdown', function(e){ e.preventDefault(); press(); });
 cv.addEventListener('touchstart', function(e){ e.preventDefault(); press(); }, { passive:false });
 cv.addEventListener('touchmove', function(e){ e.preventDefault(); }, { passive:false });
-addEventListener('pointerup', function(){ holding = false; });
-addEventListener('pointercancel', function(){ holding = false; });
-addEventListener('touchend', function(){ holding = false; });       // 兜底：个别浏览器 touchstart 的 preventDefault 会抑制 pointerup
-addEventListener('touchcancel', function(){ holding = false; });
+addEventListener('pointerup', release); addEventListener('pointercancel', release);
+addEventListener('touchend', release); addEventListener('touchcancel', release);
 addEventListener('keydown', function(e){ if (e.code === 'Space'){ e.preventDefault(); press(); } });
-addEventListener('keyup', function(e){ if (e.code === 'Space'){ holding = false; } });
+addEventListener('keyup', function(e){ if (e.code === 'Space') release(); });
 document.getElementById('btnAgain').addEventListener('click', reset);
-
 document.addEventListener('visibilitychange', function(){
   if (document.hidden){ paused = true; acc = 0; }
   else { paused = false; last = performance.now(); }
@@ -342,15 +587,17 @@ document.addEventListener('visibilitychange', function(){
 /* ================= 验收钩子 ================= */
 window.__DBG = {
   ready: true,
-  snapshot: function(){ return { t:t, y:y, v:v, gap:gap, holding:holding, dead:dead, nearTime:nearTime, minGap:minGap }; },
+  snapshot: function(){ return { t:t, y:y, v:v, gap:gap, holding:holding, dead:dead,
+    nearTime:nearTime, minGap:minGap, phase:phaseIndex(t), mult:mult,
+    nearMiss:nearMiss, hard:HARD, A:Aof(t), f:fof(t), period:periodAt(t),
+    multSum:multSum, maxMult:maxMult }; },
   reset: reset,
   setHolding: function(b){ holding = !!b && !dead; },
-  kill: function(){ die(); }
+  kill: function(){ die(); },
+  afAt: function(tt){ return { A:Aof(tt), f:fof(tt), period:periodAt(tt), phase:phaseIndex(tt) }; }
 };
 
-resize();
-reset();
-requestAnimationFrame(frame);
+resize(); reset(); requestAnimationFrame(frame);
 })();
 </script>
 </body>

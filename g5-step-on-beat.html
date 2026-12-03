@@ -3,75 +3,99 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>刚好踩到</title>
+<title>刚好踩到 · 霓虹轨道</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
-  html,body{width:100%;height:100%;overflow:hidden;background:#0b0d12;
+  html,body{width:100%;height:100%;overflow:hidden;background:#08080C;
     touch-action:none;-webkit-tap-highlight-color:transparent;
     user-select:none;-webkit-user-select:none;
-    font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;color:#e8edf5}
+    font-family:"Arial Black","PingFang SC",sans-serif;font-weight:900;color:#E6E9F0}
   #cv{display:block;width:100%;height:100%;touch-action:none}
-  #hud{position:absolute;top:0;left:0;right:0;display:flex;gap:22px;align-items:center;
-    padding:8px 16px;font-size:14px;pointer-events:none;letter-spacing:.3px}
-  #hud .num{font-variant-numeric:tabular-nums;font-weight:600}
-  #hud #hCombo{color:#38d39f}
-  #hud #hLife{color:#ff3b4e}
-  #btnSound{margin-left:auto;pointer-events:auto;min-height:44px;padding:0 16px;
-    border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);
-    color:#e8edf5;font-size:14px;font-family:inherit;cursor:pointer}
+  /* UI 容器与逻辑世界同尺寸，随 canvas 一起等比缩放 */
+  #ui{position:absolute;left:0;top:0;width:480px;height:800px;
+    transform-origin:0 0;pointer-events:none;overflow:hidden}
+  #ui button,#ui input{pointer-events:auto}
+  #hScore{position:absolute;left:20px;top:14px;font-size:28px;color:#E6E9F0;text-shadow:0 0 12px rgba(34,211,238,.6)}
+  #hCombo{position:absolute;left:196px;top:14px;font-size:28px;color:#FF2E88;
+    transform-origin:50% 50%;text-shadow:0 0 12px rgba(255,46,136,.7)}
+  #hLife{position:absolute;right:20px;top:18px;font-size:19px;color:#FF3B4E}
+  #hPractice{position:absolute;left:20px;top:52px;font-size:11px;color:#38D39F;letter-spacing:2px}
+  #btnTune{position:absolute;right:16px;top:52px;width:30px;height:30px;border-radius:6px;
+    border:1px solid rgba(255,46,136,.5);background:#15151E;color:#FF2E88;font-size:15px;cursor:pointer}
+  #tunePanel{position:absolute;right:12px;top:88px;width:212px;padding:12px;background:#15151E;
+    border:1px solid #FF2E88;box-shadow:0 0 24px rgba(255,46,136,.35);pointer-events:auto;
+    font:13px/1.6 ui-monospace,Consolas,monospace;color:#E6E9F0}
+  #tunePanel .hd{font-size:11px;color:#FF2E88;letter-spacing:1px;margin-bottom:8px}
+  #tunePanel input{width:100%;accent-color:#FF2E88}
+  #tunePanel .row{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
+  #tunePanel button{font:11px ui-monospace,Consolas,monospace;background:transparent;
+    border:1px solid #39414F;color:#E6E9F0;padding:4px 8px;cursor:pointer}
+  #bottom{position:absolute;left:0;right:0;bottom:0;height:80px;display:flex;
+    align-items:center;justify-content:space-between;padding:0 16px}
+  #bpm{display:flex;gap:4px}
+  #bpm button{min-width:44px;height:36px;border-radius:4px;border:1px solid #39414F;
+    background:#15151E;color:rgba(230,233,240,.6);font:13px "Arial Black","PingFang SC",sans-serif;cursor:pointer}
+  #bpm button.on{border-color:#22D3EE;color:#22D3EE;background:rgba(34,211,238,.12)}
+  #bpmLbl{position:absolute;left:16px;bottom:58px;font:11px ui-monospace,Consolas,monospace;color:rgba(230,233,240,.45)}
+  .ctl{min-height:44px;min-width:76px;padding:0 12px;border-radius:4px;border:1px solid #39414F;
+    background:#15151E;color:#E6E9F0;font:13px "Arial Black","PingFang SC",sans-serif;cursor:pointer}
+  #btnSound.on{border-color:#38D39F;color:#38D39F}
   .overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-    background:rgba(11,13,18,.86)}
-  .card{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center;padding:24px}
-  .big{font-size:30px;font-weight:700;letter-spacing:2px}
-  .tip{font-size:14px;color:#aab3c5}
-  .btn{min-height:44px;padding:0 30px;border-radius:10px;border:1px solid rgba(255,255,255,.2);
-    background:rgba(255,255,255,.08);color:#e8edf5;font-size:16px;font-family:inherit;
+    background:rgba(8,8,12,.86)}
+  .card{display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center;padding:28px}
+  .big{font-size:34px;letter-spacing:3px;color:#FF2E88;text-shadow:0 0 22px rgba(255,46,136,.6)}
+  .tip{font-size:13px;color:rgba(230,233,240,.7)}
+  .btn{min-width:180px;min-height:44px;padding:0 24px;border-radius:6px;border:1px solid #22D3EE;
+    background:rgba(34,211,238,.14);color:#22D3EE;font:600 15px "Arial Black","PingFang SC",sans-serif;
     display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
-  #btnStart,#btnResume,#btnAgain{background:#38d39f;border-color:#38d39f;color:#08150f;font-weight:600}
-  #end .big{font-size:56px;color:#38d39f;font-variant-numeric:tabular-nums}
-  #end .metrics{font-size:14px;color:#aab3c5;line-height:1.8;font-variant-numeric:tabular-nums}
-  .hidden{display:none}
-  #dbg{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.74);
-    border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:8px 10px;
-    font:12px/1.6 "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
-    color:#8fe3c4;white-space:pre;pointer-events:none;font-variant-numeric:tabular-nums}
+  #end .big{font-size:56px;color:#38D39F}
+  #end .metrics{font-size:13px;line-height:2;color:rgba(230,233,240,.75);font-weight:400}
+  #end .rank{font-size:72px;color:#FF2E88;line-height:1;text-shadow:0 0 28px rgba(255,46,136,.7)}
+  .hidden{display:none!important}
+  #dbg{position:absolute;left:8px;bottom:88px;background:rgba(0,0,0,.78);
+    border:1px solid rgba(34,211,238,.4);padding:8px 10px;
+    font:12px/1.6 ui-monospace,Consolas,monospace;color:#22D3EE;white-space:pre;pointer-events:none}
 </style>
 </head>
 <body>
 <canvas id="cv"></canvas>
-
-<div id="hud">
-  <div>得分 <span class="num" id="hScore">0</span></div>
-  <div>连击 <span class="num" id="hCombo">0</span></div>
-  <div>生命 <span class="num" id="hLife">3</span></div>
-  <button id="btnSound">开启声音</button>
-</div>
-
-<div id="start" class="overlay">
-  <div class="card">
-    <div class="big">刚好踩到</div>
-    <div class="tip">绿点踩 · 红点别碰</div>
-    <button class="btn" id="btnStart">点击开始</button>
+<div id="ui">
+  <div id="hScore">0</div>
+  <div id="hCombo">0</div>
+  <div id="hLife">3</div>
+  <div id="hPractice" class="hidden">练习模式</div>
+  <button id="btnTune" title="长按 1 秒校准">⋯</button>
+  <div id="tunePanel" class="hidden">
+    <div class="hd">延迟校准 / LATENCY</div>
+    <input id="latSlider" type="range" min="-80" max="80" step="1" value="0">
+    <div class="row"><span id="latVal">0 ms</span><button id="latClose">关闭</button></div>
   </div>
-</div>
-
-<div id="pause" class="overlay hidden">
-  <div class="card">
-    <div class="big">已暂停</div>
-    <button class="btn" id="btnResume">点击继续</button>
+  <div id="bpmLbl">BPM（下一局生效）</div>
+  <div id="bottom">
+    <div id="bpm"><button data-bpm="100">100</button><button data-bpm="120" class="on">120</button><button data-bpm="140">140</button></div>
+    <div><button id="btnSound" class="ctl">声音：关</button> <button id="btnPause" class="ctl">暂停</button></div>
   </div>
-</div>
 
-<div id="end" class="overlay hidden">
-  <div class="card">
-    <div class="big" id="eScore">0</div>
-    <div class="metrics">最高连击 <span id="eCombo">0</span> · 误触 <span id="eMiss">0</span> · 命中率 <span id="eRate">0%</span></div>
-    <button class="btn" id="btnAgain">再来一局</button>
-    <a class="btn" href="./index.html">返回入口</a>
+  <div id="start" class="overlay">
+    <div class="card"><div class="big">刚好踩到</div>
+      <div class="tip">绿点踩 · 红点别碰 · 长按要按住</div>
+      <button class="btn" id="btnStart">点击开始</button>
+    </div>
   </div>
+  <div id="pause" class="overlay hidden">
+    <div class="card"><div class="big">已暂停</div><button class="btn" id="btnResume">点击继续</button></div>
+  </div>
+  <div id="end" class="overlay hidden">
+    <div class="card">
+      <div class="rank" id="eRank">S</div>
+      <div class="big" id="eScore">0</div>
+      <div class="metrics">评级 <span id="eRating">S</span> · 最高连击 <span id="eCombo">0</span> · 误触 <span id="eMiss">0</span><br>命中率 <span id="eRate">0%</span> · 长按 <span id="eHold">0</span></div>
+      <button class="btn" id="btnAgain">再来一局</button>
+      <a class="btn" href="./index.html">返回入口</a>
+    </div>
+  </div>
+  <div id="dbg" class="hidden"></div>
 </div>
-
-<div id="dbg" class="hidden"></div>
 
 <script>
 (function(){
@@ -79,34 +103,75 @@
 
 /* ================= 全部可调参数（单一真源） ================= */
 const TUNE = {
-  world:{ w:880, h:300 },
-  beatDur:0.5,                 // 120 BPM
-  pps:220,                     // 标记移动速度 u/s
-  judgeXRatio:0.22,            // 判定线 x = W*0.22 = 193.6
-  window:{ good:0.18, perfect:0.09 },   // ±180ms GOOD / ±90ms PERFECT
-  lives:3,
-  greenEveryBeats:2,           // 每2拍一个绿点
-  doubleChance:0.16,           // 随机插入双拍连点
-  gapBeats:[6,10],             // 每6–10拍插入空白段
-  gapLen:[2,3],                // 空白段2–3拍
-  redStart:15,                 // 15s 后引入红点
-  redRamp:40,                  // 红点概率爬升时长
-  redMax:0.55,
-  redMinSpacing:0.45,          // 红点与任意标记最小间隔（判定窗不重叠）
-  chartDuration:180,
-  maxVisible:5,
-  flashDur:0.6,
-  leadIn:4.2,                  // 预生成可见范围
-  leadOut:0.25
+  world:{ w:480, h:800 },
+  bpm:120, beatDur:0.5, pps:220, judgeY:640,
+  window:{ good:0.18, perfect:0.09 },         // ±180ms GOOD / ±90ms PERFECT（不动）
+  lives:3, greenEveryBeats:2, doubleChance:0.16,
+  gapBeats:[6,10], gapLen:[2,3],
+  redStart:15, redRamp:40, redMax:0.55, redMinSpacing:0.45,
+  chartDuration:180, maxVisible:6, flashDur:0.6,
+  leadIn:3.0, leadOut:0.25,                   // 只渲染 |t-now|<3s
+  hold:{ ratio:0.15, dur:0.5, minEarly:0.18 },
+  visual:{ laneW:86, laneGap:12, laneLeft:50, laneTop:120, laneBot:680,
+           beatPulse:0.04, beatDecay:0.12, turnAt:15, turnRise:0.4, turnFade:2 },
+  latencyOffset:0
 };
+const PRACTICE = /[?&]practice=1/.test(location.search);
+const LITE = /[?&]lite=1/.test(location.search);
 const DEBUG = /[?&]debug=1/.test(location.search);
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* ================= 运行时骨架（逐字复用 CONVENTIONS 第2节） ================= */
+/* ================= 存档读写（try/catch + 钳制） ================= */
+function loadNum(key, valid){
+  try { const v = +localStorage.getItem(key); if (valid.indexOf(v) >= 0) return v; } catch(e){}
+  return null;
+}
+function saveNum(key, v){ try { localStorage.setItem(key, String(v)); } catch(e){} }
+const savedBpm = loadNum('webgame.v1.beat.bpm', [100,120,140]);
+if (savedBpm) TUNE.bpm = savedBpm;
+TUNE.beatDur = 60 / TUNE.bpm;
+let savedOffset = null;
+try { const o = +localStorage.getItem('webgame.v1.beat.offset'); if (isFinite(o) && o >= -80 && o <= 80) savedOffset = o; } catch(e){}
+TUNE.latencyOffset = savedOffset === null ? -8 : savedOffset;   // 默认 -ac.baseLatency(ms)，音频初始化后再精调
+
+/* ================= 内联 FX ================= */
+const FX = {
+  clamp:(v,a,b)=>v<a?a:v>b?b:v, lerp:(a,b,t)=>a+(b-a)*t, out:t=>1-Math.pow(1-t,3),
+  parts:[], rings:[], shakeT:0, shakeD:0, shakeM:0, flashT:0, flashD:0, flashA:0,
+  shake(m,ms){ if(REDUCED)return; this.shakeM=m; this.shakeD=ms/1000; this.shakeT=this.shakeD; },
+  flash(a,ms){ this.flashA=a; this.flashD=ms/1000; this.flashT=this.flashD; },
+  haptic(ms){ if(!REDUCED && navigator.vibrate) navigator.vibrate(ms); },
+  burst(x,y,n,c){ if(REDUCED)return; for(let i=0;i<n;i++){
+    if(this.parts.length>=24)this.parts.shift();
+    const a=Math.random()*6.2832, s=60+Math.random()*140;
+    this.parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-40,life:.45+Math.random()*.25,
+      max:.7,c:Math.random()<.5?c:(c==='#38D39F'?'#22D3EE':'#FF2E88'),r:2+Math.random()*3});
+  } },
+  ring(x,y){ if(REDUCED)return; if(this.rings.length>=8)this.rings.shift();
+    this.rings.push({x,y,r:10,life:.6,max:.6}); },
+  step(dt){
+    if(this.shakeT>0)this.shakeT=Math.max(0,this.shakeT-dt);
+    if(this.flashT>0)this.flashT=Math.max(0,this.flashT-dt);
+    for(let i=this.parts.length-1;i>=0;i--){ const p=this.parts[i]; p.life-=dt;
+      if(p.life<=0){this.parts.splice(i,1);continue;} p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=260*dt; }
+    for(let i=this.rings.length-1;i>=0;i--){ const r=this.rings[i]; r.life-=dt; r.r+=180*dt;
+      if(r.life<=0)this.rings.splice(i,1); }
+  },
+  offset(){ if(this.shakeT<=0||REDUCED)return[0,0]; const p=this.shakeT/this.shakeD, m=this.shakeM*p;
+    return[(Math.random()*2-1)*m,(Math.random()*2-1)*m]; },
+  drawParts(){ if(REDUCED)return; for(const p of this.parts){ ctx.globalAlpha=FX.clamp(p.life/p.max,0,1);
+    ctx.fillStyle=p.c; ctx.fillRect(p.x-p.r/2,p.y-p.r/2,p.r,p.r); } ctx.globalAlpha=1; },
+  drawFlash(){ if(this.flashT<=0)return; ctx.fillStyle='rgba(255,255,255,'+
+    (this.flashA*this.flashT/this.flashD).toFixed(3)+')'; ctx.fillRect(0,0,viewW,viewH); }
+};
+
+/* ================= 运行时骨架（等比信箱 + UI 同步缩放） ================= */
 const WORLD = TUNE.world;
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d', { alpha:false });
+const ui = document.getElementById('ui');
 let scale = 1, ox = 0, oy = 0, viewW = 0, viewH = 0;
 function resize(){
-  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const dpr = Math.min(devicePixelRatio || 1, LITE ? 1 : 2);
   const cw = innerWidth, ch = innerHeight;
   viewW = cw; viewH = ch;
   cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
@@ -114,132 +179,221 @@ function resize(){
   scale = Math.min(cw / WORLD.w, ch / WORLD.h);
   ox = (cw - WORLD.w * scale) / 2; oy = (ch - WORLD.h * scale) / 2;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ui.style.left = ox + 'px'; ui.style.top = oy + 'px';
+  ui.style.transform = 'scale(' + scale + ')';
 }
 addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 120));
 
-function toWorld(e){
-  const r = cv.getBoundingClientRect();
-  return { x: (e.clientX - r.left - ox) / scale, y: (e.clientY - r.top - oy) / scale };
-}
-
-/* ================= 音频主时钟 ================= */
-let ac = null;                 // 首次点击内创建，遵守 iOS 手势解锁
-let songStart = 0;
-const now = function(){ return ac ? ac.currentTime - songStart : 0; };
+/* ================= 音频主时钟（不动） ================= */
+let ac = null, songStart = 0;
+/* 主时钟优先用 AudioContext（音画同步的前提）。但浏览器自动播放策略会把 AudioContext
+   挂起，此时 currentTime 恒不前进，整局会彻底冻住。故设看门狗：开局 0.25s 内音频时钟
+   仍未推进，即退化为墙钟，并把基准对齐到当前音乐位置（此刻必为 0），保证不跳变。 */
+let clockWall = false, wallBase = 0;
+const wallNow = function(){ return performance.now() / 1000; };
+const now = function(){
+  if (!started) return 0;
+  if (clockWall || !ac) return wallNow() - songStart;
+  const t = ac.currentTime - songStart;
+  if (t <= 0 && wallNow() - wallBase > 0.25){ clockWall = true; songStart = wallNow(); return 0; }
+  return t;
+};
 function ensureAudio(){
-  if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+  if (!ac){ ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (savedOffset === null){ const v = -Math.round((ac.baseLatency || 0) * 1000);
+      TUNE.latencyOffset = FX.clamp(v, -80, 80); latSlider.value = TUNE.latencyOffset; updateLatLabel(); } }
   if (ac.state !== 'running') ac.resume().catch(function(){});
 }
+function latSec(){ return TUNE.latencyOffset / 1000; }
 
 /* ================= 状态 ================= */
-let chart = [];
+let chart = [], activeHolds = [];
 let started = false, dead = false, paused = false, muted = true;
 let lives = TUNE.lives, combo = 0, maxCombo = 0, score = 0;
-let perfect = 0, good = 0, greenMiss = 0, missTaps = 0;
-let pausedAtMusic = 0, nextBeatT = 0;
-let flash = null;
+let perfect = 0, good = 0, greenMiss = 0, missTaps = 0, holdsHit = 0;
+let pausedAtMusic = 0, nextBeatT = 0, flash = null;
+let pulseAt = -9, lastBeatIdx = -1, judgeFlash = 0, missShake = 0, comboPop = 0, hitStop = 0;
 
-const hScore = document.getElementById('hScore'), hCombo = document.getElementById('hCombo'), hLife = document.getElementById('hLife');
+const hScore = document.getElementById('hScore'), hCombo = document.getElementById('hCombo');
+const hLife = document.getElementById('hLife'), hPractice = document.getElementById('hPractice');
 const startEl = document.getElementById('start'), pauseEl = document.getElementById('pause'), endEl = document.getElementById('end');
 const eScore = document.getElementById('eScore'), eCombo = document.getElementById('eCombo');
 const eMiss = document.getElementById('eMiss'), eRate = document.getElementById('eRate');
-const btnSound = document.getElementById('btnSound'), dbgEl = document.getElementById('dbg');
+const eRank = document.getElementById('eRank'), eRating = document.getElementById('eRating'), eHold = document.getElementById('eHold');
+const btnSound = document.getElementById('btnSound'), btnPause = document.getElementById('btnPause');
+const btnTune = document.getElementById('btnTune'), tunePanel = document.getElementById('tunePanel');
+const latSlider = document.getElementById('latSlider'), latVal = document.getElementById('latVal');
+const dbgEl = document.getElementById('dbg');
 if (DEBUG) dbgEl.classList.remove('hidden');
+if (PRACTICE) hPractice.classList.remove('hidden');
 
-/* ================= 谱面：开局一次性预生成绝对音频时间 ================= */
+/* ================= 谱面：开局一次性预生成绝对音频时间（不动） ================= */
+function mkGreen(t, bi){
+  const isHold = bi >= 4 && Math.random() < TUNE.hold.ratio;
+  return { t:t, kind:isHold?'hold':'green', consumed:false, headDone:false, holding:false,
+           dur:isHold?TUNE.hold.dur:0, lane:(Math.random()*4)|0, result:null };
+}
 function genChart(){
-  const out = [];
-  const bd = TUNE.beatDur;
+  const out = [], bd = TUNE.beatDur;
   let b = 0;
-  let nextGap = TUNE.gapBeats[0] + Math.floor(Math.random() * (TUNE.gapBeats[1] - TUNE.gapBeats[0] + 1));
+  let nextGap = TUNE.gapBeats[0] + Math.floor(Math.random() * (TUNE.gapBeats[1]-TUNE.gapBeats[0]+1));
   while (b * bd < TUNE.chartDuration){
-    if (b >= nextGap){                                  // 强制空白段：什么都不放
-      b += TUNE.gapLen[0] + Math.floor(Math.random() * (TUNE.gapLen[1] - TUNE.gapLen[0] + 1));
-      nextGap = b + TUNE.gapBeats[0] + Math.floor(Math.random() * (TUNE.gapBeats[1] - TUNE.gapBeats[0] + 1));
+    if (b >= nextGap){
+      b += TUNE.gapLen[0] + Math.floor(Math.random() * (TUNE.gapLen[1]-TUNE.gapLen[0]+1));
+      nextGap = b + TUNE.gapBeats[0] + Math.floor(Math.random() * (TUNE.gapBeats[1]-TUNE.gapBeats[0]+1));
       continue;
     }
     if (b % TUNE.greenEveryBeats === 0){
       const t = b * bd;
-      out.push({ t:t, kind:'green', consumed:false });
-      if (Math.random() < TUNE.doubleChance && (b + 1) < nextGap && (t + bd) < TUNE.chartDuration)
-        out.push({ t:t + bd, kind:'green', consumed:false });   // 双拍连点
+      out.push(mkGreen(t, b));
+      if (Math.random() < TUNE.doubleChance && (b+1) < nextGap && (t+bd) < TUNE.chartDuration)
+        out.push(mkGreen(t+bd, b+1));
     }
     b++;
   }
-  // 15s 后：红点只落在空拍，概率随曲目爬升；与任意标记间隔 >= 0.45s
-  for (let tb = TUNE.redStart; tb < TUNE.chartDuration; tb += bd){
-    let onBeat = false;
-    for (let i = 0; i < out.length; i++){ if (out[i].kind === 'green' && Math.abs(out[i].t - tb) < 0.01){ onBeat = true; break; } }
-    if (onBeat) continue;
-    const p = Math.min(TUNE.redMax, (tb - TUNE.redStart) / TUNE.redRamp);
-    if (Math.random() >= p) continue;
-    let ok = true;
-    for (let i = 0; i < out.length; i++){ if (Math.abs(out[i].t - tb) < TUNE.redMinSpacing){ ok = false; break; } }
-    if (!ok) continue;
-    out.push({ t:tb, kind:'red', consumed:false });
+  if (!PRACTICE){
+    for (let tb = TUNE.redStart; tb < TUNE.chartDuration; tb += bd){
+      let onBeat = false;
+      for (let i=0;i<out.length;i++){ if (out[i].kind!=='red' && Math.abs(out[i].t-tb)<0.01){ onBeat=true; break; } }
+      if (onBeat) continue;
+      const p = Math.min(TUNE.redMax, (tb-TUNE.redStart)/TUNE.redRamp);
+      if (Math.random() >= p) continue;
+      let ok = true;
+      for (let i=0;i<out.length;i++){ if (Math.abs(out[i].t-tb) < TUNE.redMinSpacing){ ok=false; break; } }
+      if (!ok) continue;
+      out.push({ t:tb, kind:'red', consumed:false, lane:(Math.random()*4)|0, result:null });
+    }
   }
-  out.sort(function(a,b){ return a.t - b.t; });
+  out.sort(function(a,b){ return a.t-b.t; });
   return out;
 }
 
-/* ================= 判定：全部只读音频时钟 now() ================= */
+/* ================= 判定：只读音频时钟 ================= */
 function flashText(text, color){ flash = { text:text, color:color, at:now() }; }
-
+function rate(){
+  const total = perfect + good + greenMiss;
+  if (!total) return '—';
+  const r = (perfect + good*0.6) / total;
+  return r >= 0.95 ? 'S' : r >= 0.88 ? 'A' : r >= 0.75 ? 'B' : 'C';
+}
+function hitFx(kind){
+  if (kind === 'PERFECT'){
+    judgeFlash = 1; comboPop = 1; FX.burst(240, TUNE.judgeY, 12, '#22D3EE'); FX.haptic(12);
+  } else if (kind === 'GOOD'){
+    judgeFlash = 0.6; FX.burst(240, TUNE.judgeY, 4, '#FF2E88');
+  } else {
+    missShake = 1;
+  }
+  if (combo > 0 && combo % 10 === 0) FX.ring(240, TUNE.judgeY - 120);
+}
+function playHit(kind){
+  if (muted || !ac || ac.state !== 'running') return;
+  const at = ac.currentTime;
+  if (kind === 'MISS'){
+    const len = Math.floor(ac.sampleRate * 0.08), buf = ac.createBuffer(1,len,ac.sampleRate), d = buf.getChannelData(0);
+    for (let i=0;i<len;i++) d[i] = (Math.random()*2-1)*(1-i/len);
+    const src = ac.createBufferSource(), g = ac.createGain();
+    src.buffer = buf; g.gain.value = 0.16; src.connect(g); g.connect(ac.destination); src.start(at);
+  } else {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.value = kind === 'PERFECT' ? 1600 : 1200;
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(0.16, at+0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, at+0.06);
+    o.connect(g); g.connect(ac.destination); o.start(at); o.stop(at+0.07);
+  }
+}
+function failHold(n){
+  if (n.headResult === 'PERFECT'){ perfect--; score -= 100; }
+  else if (n.headResult === 'GOOD'){ good--; score -= 60; }
+  greenMiss++; combo = 0;
+  n.consumed = true; n.holding = false; n.result = 'MISS';
+  flashText('MISS', '#FF3B4E'); playHit('MISS'); hitFx('MISS');
+}
 function judgeAtTime(th){
   if (!started || paused || dead) return null;
-  // 红点按时间窗判定（非空间）：任意输入只要落在红点 |Δt|<=0.18 即误触
-  for (let i = 0; i < chart.length; i++){
+  // 红点按时间窗判误触（不变）
+  for (let i=0;i<chart.length;i++){
     const n = chart[i];
-    if (n.kind === 'red' && !n.consumed && Math.abs(n.t - th) <= TUNE.window.good){
-      n.consumed = true; n.result = 'MISS';
-      missTaps++; lives--; combo = 0;
-      flashText('MISS', '#ff3b4e');
+    if (n.kind === 'red' && !n.consumed && Math.abs(n.t-th) <= TUNE.window.good){
+      n.consumed = true; n.result = 'MISS'; missTaps++; combo = 0;
+      if (!PRACTICE) lives--;
+      flashText('MISS', '#FF3B4E'); playHit('MISS');
+      FX.shake(6,220); FX.flash(0.14,220); hitStop = 0.06;
+      for (let k=0;k<6;k++) FX.burst(424, 62, 1, '#FF3B4E');
       if (lives <= 0) endGame();
       return 'MISS';
     }
   }
-  // 绿点：窗口内最近者
+  // 绿点 / 长按起点：窗口内最近者
   let best = null, bd = Infinity;
-  for (let i = 0; i < chart.length; i++){
+  for (let i=0;i<chart.length;i++){
     const n = chart[i];
-    if (n.kind !== 'green' || n.consumed) continue;
+    if (n.consumed || n.headDone) continue;
+    if (n.kind !== 'green' && n.kind !== 'hold') continue;
     const d = Math.abs(n.t - th);
     if (d <= TUNE.window.good && d < bd){ best = n; bd = d; }
   }
   if (best){
-    best.consumed = true;
-    if (bd <= TUNE.window.perfect){ perfect++; score += 100; flashText('PERFECT', '#38d39f'); }
-    else { good++; score += 60; flashText('GOOD', '#ffb02e'); }
-    combo++;
-    if (combo > maxCombo) maxCombo = combo;
-    return bd <= TUNE.window.perfect ? 'PERFECT' : 'GOOD';
+    const res = bd <= TUNE.window.perfect ? 'PERFECT' : 'GOOD';
+    if (res === 'PERFECT'){ perfect++; score += 100; }
+    else { good++; score += 60; }
+    combo++; if (combo > maxCombo) maxCombo = combo;
+    if (best.kind === 'hold'){
+      best.headDone = true; best.holding = true; best.pressAt = th; best.headResult = res;
+      activeHolds.push(best);
+    } else { best.consumed = true; best.result = res; }
+    flashText(res, res === 'PERFECT' ? '#22D3EE' : '#FF2E88');
+    playHit(res); hitFx(res);
+    return res;
   }
-  combo = 0;                                             // 空按断连击，不惩罚生命
+  combo = 0;
   return null;
 }
-
+function releaseInput(thOverride){
+  if (!started || paused || dead) return;
+  const th = thOverride == null ? now() + latSec() : thOverride;
+  for (let i=activeHolds.length-1;i>=0;i--){
+    const n = activeHolds[i];
+    const ok = Math.abs(th - (n.t + n.dur)) <= TUNE.window.good &&
+               th - n.pressAt >= TUNE.hold.dur - TUNE.hold.minEarly;
+    if (ok){
+      n.consumed = true; n.holding = false; n.result = n.headResult; holdsHit++;
+      flashText(n.headResult, n.headResult === 'PERFECT' ? '#22D3EE' : '#FF2E88');
+    } else failHold(n);
+    activeHolds.splice(i,1);
+  }
+}
 function checkMisses(nt){
-  for (let i = 0; i < chart.length; i++){
+  for (let i=0;i<chart.length;i++){
     const n = chart[i];
     if (n.consumed) continue;
+    if (n.kind === 'hold' && n.headDone){
+      if (nt > n.t + n.dur + TUNE.window.good){
+        const k = activeHolds.indexOf(n); if (k>=0) activeHolds.splice(k,1);
+        failHold(n);
+      }
+      continue;
+    }
     if (nt - n.t > TUNE.window.good){
       n.consumed = true;
-      if (n.kind === 'green'){ n.result = 'MISS'; greenMiss++; combo = 0; flashText('MISS', '#ff3b4e'); }
-      else n.result = 'PASS';                            // 成功躲过红点
+      if (n.kind === 'green' || n.kind === 'hold'){
+        n.result = 'MISS'; greenMiss++; combo = 0; flashText('MISS', '#FF3B4E'); hitFx('MISS');
+      } else n.result = 'PASS';
     }
   }
 }
 
-/* ================= 节拍器（无外部音频） ================= */
+/* ================= 节拍器（无外部音频，时钟不动） ================= */
 function scheduleClick(at){
   const o = ac.createOscillator(), g = ac.createGain();
   o.type = 'square'; o.frequency.value = 1200;
   g.gain.setValueAtTime(0.001, at);
-  g.gain.exponentialRampToValueAtTime(0.25, at + 0.005);
-  g.gain.exponentialRampToValueAtTime(0.001, at + 0.04);
+  g.gain.exponentialRampToValueAtTime(0.25, at+0.005);
+  g.gain.exponentialRampToValueAtTime(0.001, at+0.04);
   o.connect(g);
-  if (!muted) g.connect(ac.destination);                 // 静音时仅不接输出，时钟照走
-  o.start(at); o.stop(at + 0.05);
+  if (!muted) g.connect(ac.destination);
+  o.start(at); o.stop(at+0.05);
 }
 function scheduleBeats(){
   while (nextBeatT < TUNE.chartDuration && songStart + nextBeatT < ac.currentTime + 0.15){
@@ -252,145 +406,278 @@ function scheduleBeats(){
 function startGame(){
   if (started && !dead) return;
   ensureAudio();
-  chart = genChart();
-  songStart = ac.currentTime;
-  nextBeatT = 0;
+  TUNE.beatDur = 60 / TUNE.bpm;                // BPM 下一局生效
+  chart = genChart(); activeHolds = [];
+  songStart = ac.currentTime; wallBase = wallNow(); clockWall = false; nextBeatT = 0;
   started = true; dead = false; paused = false; pausedAtMusic = 0;
-  startEl.classList.add('hidden');
-  pauseEl.classList.add('hidden');
-  endEl.classList.add('hidden');
+  lives = TUNE.lives; combo = 0; maxCombo = 0; score = 0;
+  perfect = 0; good = 0; greenMiss = 0; missTaps = 0; holdsHit = 0;
+  flash = null; pulseAt = -9; lastBeatIdx = -1; judgeFlash = 0; missShake = 0; comboPop = 0; hitStop = 0;
+  FX.parts.length = 0; FX.rings.length = 0;
+  startEl.classList.add('hidden'); pauseEl.classList.add('hidden'); endEl.classList.add('hidden');
 }
 function reset(){
-  chart = []; started = false; dead = false; paused = false; pausedAtMusic = 0;
+  chart = []; activeHolds = []; started = false; dead = false; paused = false; pausedAtMusic = 0;
+  clockWall = false; wallBase = 0;
   lives = TUNE.lives; combo = 0; maxCombo = 0; score = 0;
-  perfect = 0; good = 0; greenMiss = 0; missTaps = 0;
-  flash = null; nextBeatT = 0;
-  startEl.classList.remove('hidden');
-  pauseEl.classList.add('hidden');
-  endEl.classList.add('hidden');
+  perfect = 0; good = 0; greenMiss = 0; missTaps = 0; holdsHit = 0;
+  flash = null; nextBeatT = 0; hitStop = 0;
+  startEl.classList.remove('hidden'); pauseEl.classList.add('hidden'); endEl.classList.add('hidden');
 }
 function endGame(){
   if (dead) return;
   dead = true;
-  const hit = perfect + good, total = hit + greenMiss;
-  eScore.textContent = score;
-  eCombo.textContent = maxCombo;
-  eMiss.textContent = missTaps;
-  eRate.textContent = (total ? Math.round(hit / total * 100) : 0) + '%';
+  const total = perfect + good + greenMiss;
+  eScore.textContent = score; eCombo.textContent = maxCombo; eMiss.textContent = missTaps;
+  eRate.textContent = (total ? Math.round((perfect+good*0.6)/total*100) : 0) + '%';
+  eHold.textContent = holdsHit;
+  eRank.textContent = rate(); eRating.textContent = rate();
   endEl.classList.remove('hidden');
 }
 function resumePause(){
   if (!paused) return;
   if (ac) ac.resume().catch(function(){});
-  // 直接对齐暂停时刻的音乐时间：无论 suspend 期间音频时钟是否继续走，恢复后 now() 都精确接续，
-  // 不会出现时间轴回退到负值或瞬间涌出大量过期音符（方案原“墙钟平移”式在时钟冻结时会回退）
-  songStart = ac ? ac.currentTime - pausedAtMusic : songStart;
-  nextBeatT = Math.max(0, Math.floor(now() / TUNE.beatDur) * TUNE.beatDur + TUNE.beatDur);
-  paused = false;
-  pauseEl.classList.add('hidden');
+  songStart = (clockWall || !ac) ? wallNow() - pausedAtMusic : ac.currentTime - pausedAtMusic;
+  wallBase = wallNow();
+  nextBeatT = Math.max(0, Math.floor(now()/TUNE.beatDur)*TUNE.beatDur + TUNE.beatDur);
+  paused = false; pauseEl.classList.add('hidden');
 }
 
-/* ================= 渲染 ================= */
-function render(){
-  ctx.fillStyle = '#0b0d12';
-  ctx.fillRect(0, 0, viewW, viewH);
+/* ================= 渲染（竖版 480×800，判定线 y=640） ================= */
+function rr(x, yy, w, h, r){
+  ctx.beginPath(); ctx.moveTo(x+r,yy);
+  ctx.lineTo(x+w-r,yy); ctx.quadraticCurveTo(x+w,yy,x+w,yy+r);
+  ctx.lineTo(x+w,yy+h-r); ctx.quadraticCurveTo(x+w,yy+h,x+w-r,yy+h);
+  ctx.lineTo(x+r,yy+h); ctx.quadraticCurveTo(x,yy+h,x,yy+h-r);
+  ctx.lineTo(x,yy+r); ctx.quadraticCurveTo(x,yy,x+r,yy); ctx.closePath();
+}
+function laneCenter(i){ return TUNE.visual.laneLeft + i*(TUNE.visual.laneW+TUNE.visual.laneGap) + TUNE.visual.laneW/2; }
+
+function drawLanes(){
+  const v = TUNE.visual;
+  for (let i=0;i<4;i++){
+    const x = v.laneLeft + i*(v.laneW+v.laneGap);
+    ctx.fillStyle = '#15151E'; rr(x, v.laneTop, v.laneW, v.laneBot-v.laneTop, 6); ctx.fill();
+    ctx.strokeStyle = 'rgba(34,211,238,.10)'; ctx.lineWidth = 1;
+    rr(x+.5, v.laneTop+.5, v.laneW-1, v.laneBot-v.laneTop-1, 6); ctx.stroke();
+    const g = ctx.createLinearGradient(0, v.laneBot-100, 0, v.laneBot);
+    g.addColorStop(0,'rgba(34,211,238,0)'); g.addColorStop(1,'rgba(34,211,238,.12)');
+    ctx.fillStyle = g; ctx.fillRect(x+2, v.laneBot-100, v.laneW-4, 98);
+  }
+  // 生命格（右上角）
+  const cells = PRACTICE ? 1 : 3;
+  for (let i=0;i<cells;i++){
+    const x = 396 + i*18;
+    ctx.fillStyle = i < lives || PRACTICE ? '#FF3B4E' : 'rgba(255,59,78,.16)';
+    rr(x, 60, 14, 8, 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; rr(x+.5,60.5,13,7,2); ctx.stroke();
+  }
+}
+function drawJudgeLine(nt){
+  const v = TUNE.visual, x0 = v.laneLeft, w = 4*v.laneW + 3*v.laneGap, jy = TUNE.judgeY;
+  ctx.fillStyle = 'rgba(34,211,238,' + (0.10 + 0.18*judgeFlash).toFixed(3) + ')'; ctx.fillRect(x0, jy-20, w, 20);
+  ctx.fillStyle = 'rgba(255,46,136,' + (0.10 + 0.18*judgeFlash).toFixed(3) + ')'; ctx.fillRect(x0, jy+3, w, 20);
   ctx.save();
-  ctx.translate(ox, oy);
-  ctx.scale(scale, scale);
-  const W = WORLD.w, cy = WORLD.h / 2, jx = W * TUNE.judgeXRatio;
-
-  // 轨道与判定线
-  ctx.strokeStyle = 'rgba(255,255,255,0.07)'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(W, cy); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.34)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(jx, cy - 48); ctx.lineTo(jx, cy + 48); ctx.stroke();
-
-  if (started){
-    const nt = now();
-    let shown = 0;
-    for (let i = 0; i < chart.length && shown < TUNE.maxVisible; i++){
-      const n = chart[i];
-      if (n.consumed) continue;
-      const d = n.t - nt;
-      if (d < -TUNE.leadOut || d > TUNE.leadIn) continue;
-      const x = jx + d * TUNE.pps;
-      if (n.kind === 'green'){
-        ctx.beginPath(); ctx.arc(x, cy, 9, 0, Math.PI * 2);
-        ctx.fillStyle = '#38d39f'; ctx.fill();
-        ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.stroke();
-      } else {
-        const br = 1 + 0.08 * Math.sin(nt * 9);           // 红点轻微反向呼吸
-        ctx.save(); ctx.translate(x, cy); ctx.rotate(Math.PI / 4); ctx.scale(br, br);
-        ctx.fillStyle = '#ff3b4e'; ctx.fillRect(-8, -8, 16, 16);
-        ctx.restore();
-        ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(x - 4, cy - 4); ctx.lineTo(x + 4, cy + 4);
-        ctx.moveTo(x + 4, cy - 4); ctx.lineTo(x - 4, cy + 4);
-        ctx.stroke();
+  ctx.shadowColor = '#22D3EE'; ctx.shadowBlur = 14 + 22*judgeFlash;
+  ctx.fillStyle = '#22D3EE'; ctx.fillRect(x0, jy-1.5, w, 3 + 2*judgeFlash);
+  ctx.restore();
+  ctx.fillStyle = 'rgba(255,255,255,' + (0.25 + 0.5*judgeFlash).toFixed(3) + ')';
+  ctx.fillRect(x0, jy-.5, w, 1);
+  for (let i=0;i<4;i++){
+    const cx = laneCenter(i);
+    ctx.fillStyle = 'rgba(34,211,238,.55)'; ctx.fillRect(cx-12, jy-4, 24, 2);
+  }
+}
+function drawNotes(nt){
+  const v = TUNE.visual, jy = TUNE.judgeY;
+  let shown = 0;
+  for (let i=0;i<chart.length && shown<TUNE.maxVisible;i++){
+    const n = chart[i];
+    if (n.consumed) continue;
+    const d = n.t - nt;
+    if (d < -TUNE.leadOut || d > TUNE.leadIn) continue;
+    const y = jy - d * TUNE.pps, cx = laneCenter(n.lane);
+    if (n.kind === 'green'){
+      const g = ctx.createLinearGradient(0, y-40, 0, y);
+      g.addColorStop(0,'rgba(56,211,159,0)'); g.addColorStop(1,'rgba(56,211,159,.55)');
+      ctx.fillStyle = g; ctx.fillRect(cx-5, y-40, 10, 40);
+      ctx.beginPath(); ctx.arc(cx,y,15,0,6.2832);
+      ctx.strokeStyle='rgba(56,211,159,.55)'; ctx.lineWidth=2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx,y,9,0,6.2832); ctx.fillStyle='#38D39F'; ctx.fill();
+      ctx.strokeStyle='rgba(255,255,255,.85)'; ctx.lineWidth=2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx-2,y-2,3,0,6.2832); ctx.fillStyle='rgba(255,255,255,.8)'; ctx.fill();
+    } else if (n.kind === 'red'){
+      const ang = -0.5 * nt;                    // 反向旋转
+      ctx.save(); ctx.translate(cx,y); ctx.rotate(ang);
+      ctx.strokeStyle = '#FF3B4E'; ctx.lineWidth = 2;
+      for (let k=0;k<8;k++){ const a=k*Math.PI/4;
+        ctx.beginPath(); ctx.moveTo(Math.cos(a)*9,Math.sin(a)*9);
+        ctx.lineTo(Math.cos(a)*15,Math.sin(a)*15); ctx.stroke(); }
+      ctx.beginPath(); ctx.moveTo(0,-11); ctx.lineTo(11,0); ctx.lineTo(0,11); ctx.lineTo(-11,0); ctx.closePath();
+      ctx.fillStyle='#FF3B4E'; ctx.fill();
+      ctx.strokeStyle='rgba(255,255,255,.9)'; ctx.lineWidth=2; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-4,-4); ctx.lineTo(4,4); ctx.moveTo(4,-4); ctx.lineTo(-4,4); ctx.stroke();
+      ctx.restore();
+    } else {
+      const yTail = y - n.dur * TUNE.pps;       // 尾部在上，头部在下
+      ctx.fillStyle = 'rgba(8,8,12,.85)';
+      rr(cx-10, yTail, 20, n.dur*TUNE.pps, 10); ctx.fill();
+      ctx.strokeStyle = n.holding ? '#38D39F' : 'rgba(56,211,159,.7)'; ctx.lineWidth = 2;
+      rr(cx-10, yTail, 20, n.dur*TUNE.pps, 10); ctx.stroke();
+      if (n.holding){
+        const prog = FX.clamp((nt - n.pressAt) / n.dur, 0, 1);
+        ctx.fillStyle = 'rgba(56,211,159,.75)';
+        rr(cx-8, y - prog*n.dur*TUNE.pps, 16, prog*n.dur*TUNE.pps, 8); ctx.fill();
       }
-      shown++;
+      ctx.beginPath(); ctx.arc(cx,y,9,0,6.2832);
+      ctx.fillStyle = n.holding ? '#38D39F' : 'rgba(56,211,159,.45)'; ctx.fill();
+      ctx.strokeStyle = '#E6E9F0'; ctx.lineWidth = 2; ctx.stroke();
     }
-    if (flash && !dead){
-      const age = nt - flash.at;
-      if (age >= 0 && age < TUNE.flashDur){
-        ctx.globalAlpha = 1 - age / TUNE.flashDur;
-        ctx.font = 'bold 20px "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = flash.color;
-        ctx.fillText(flash.text, jx, cy - 42 - age * 26);
-        ctx.globalAlpha = 1;
-      }
+    shown++;
+  }
+}
+function render(){
+  ctx.fillStyle = '#08080C'; ctx.fillRect(0,0,viewW,viewH);
+  ctx.save();
+  const [sx,sy] = FX.offset();
+  ctx.translate(ox+sx+(Math.random()*2-1)*2*missShake, oy+sy);
+  ctx.scale(scale,scale);
+  const W = WORLD.w, H = WORLD.h, nt = started ? now() : 0;
+  // 节拍脉冲 / 15s 霓虹呼吸 / 转折灯全开
+  let bright = 0.04 * Math.max(0, 1 - (nt-pulseAt)/TUNE.visual.beatDecay);
+  if (nt > 15) bright += 0.03 * (0.5 + 0.5*Math.sin(nt*2));
+  const turnAge = nt - TUNE.visual.turnAt;
+  let turnGlow = 0;
+  if (!PRACTICE && turnAge >= 0 && turnAge < 2.4){
+    turnGlow = turnAge < 0.4 ? turnAge/0.4 : Math.max(0, 1-(turnAge-0.4)/2);
+    bright += 0.18 * turnGlow;
+  }
+  if (bright > 0){ ctx.fillStyle = 'rgba(255,255,255,'+Math.min(.3,bright).toFixed(3)+')'; ctx.fillRect(0,0,W,H); }
+  if (turnGlow > 0){
+    const g1 = ctx.createLinearGradient(0,0,90,0);
+    g1.addColorStop(0,'rgba(255,46,136,'+(0.35*turnGlow).toFixed(3)+')'); g1.addColorStop(1,'rgba(255,46,136,0)');
+    ctx.fillStyle=g1; ctx.fillRect(0,0,90,H);
+    const g2 = ctx.createLinearGradient(W,0,W-90,0);
+    g2.addColorStop(0,'rgba(255,46,136,'+(0.35*turnGlow).toFixed(3)+')'); g2.addColorStop(1,'rgba(255,46,136,0)');
+    ctx.fillStyle=g2; ctx.fillRect(W-90,0,90,H);
+    ctx.font='11px "Arial Black","PingFang SC",sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillStyle='rgba(255,46,136,'+(0.95*turnGlow).toFixed(3)+')';
+    ctx.fillText('红点来了', W/2, 190);
+  }
+  // 10 连击霓虹环
+  for (const r of FX.rings){
+    ctx.globalAlpha = Math.max(0, r.life/r.max)*0.5;
+    ctx.beginPath(); ctx.arc(r.x,r.y,r.r,0,6.2832);
+    ctx.strokeStyle = '#FF2E88'; ctx.lineWidth = 3; ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  drawLanes();
+  drawJudgeLine(nt);
+  if (started) drawNotes(nt);
+  if (flash && !dead){
+    const age = nt - flash.at;
+    if (age >= 0 && age < TUNE.flashDur){
+      ctx.globalAlpha = 1-age/TUNE.flashDur;
+      ctx.font = '22px "Arial Black","PingFang SC",sans-serif';
+      ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle=flash.color;
+      ctx.fillText(flash.text, 240, TUNE.judgeY-56-age*22);
+      ctx.globalAlpha = 1;
     }
   }
+  FX.drawParts();
   ctx.restore();
+  FX.drawFlash();
 
   hScore.textContent = score;
   hCombo.textContent = combo;
-  hLife.textContent = lives;
+  hCombo.style.transform = 'scale(' + (1 + 0.3*comboPop).toFixed(3) + ')';
+  hLife.textContent = PRACTICE ? '∞' : lives;
   if (DEBUG){
     let next = null;
-    for (let i = 0; i < chart.length; i++){ if (!chart[i].consumed){ next = chart[i]; break; } }
+    for (let i=0;i<chart.length;i++){ if (!chart[i].consumed){ next=chart[i]; break; } }
     dbgEl.textContent =
-      '时间 ' + (started ? now().toFixed(2) : '—') + '  下一标记 ' + (next ? next.t.toFixed(2) : '—') + '\n' +
-      '生命 ' + lives + '  连击 ' + combo + '  静音 ' + (muted ? '是' : '否') +
-      '  状态 ' + (dead ? '结束' : paused ? '暂停' : started ? '进行' : '未开始') + '\n' +
-      '命中 ' + perfect + '/' + good + '  漏按 ' + greenMiss + '  误触 ' + missTaps + '  谱面 ' + chart.length;
+      't '+(started?nt.toFixed(2):'—')+'  next '+(next?next.t.toFixed(2):'—')+'\n'+
+      'bpm '+TUNE.bpm+'  pps '+TUNE.pps+'  judgeY '+TUNE.judgeY+'\n'+
+      'life '+lives+'  combo '+combo+'  rating '+rate()+'  holds '+holdsHit+'\n'+
+      'P '+perfect+' G '+good+' miss '+greenMiss+' wrong '+missTaps+'  chart '+chart.length+'\n'+
+      'lat '+TUNE.latencyOffset+'ms  practice '+(PRACTICE?'Y':'N');
   }
 }
 
-function frame(){
+let lastFrame = performance.now();
+function frame(ts){
+  const ft = Math.min(0.25, (ts-lastFrame)/1000); lastFrame = ts;
+  if (judgeFlash>0) judgeFlash=Math.max(0,judgeFlash-ft/0.12);
+  if (missShake>0) missShake=Math.max(0,missShake-ft/0.12);
+  if (comboPop>0) comboPop=Math.max(0,comboPop-ft/0.18);
+  FX.step(ft);
   if (started && !paused && !dead){
-    const nt = now();
-    checkMisses(nt);
-    if (ac && ac.state === 'running') scheduleBeats();
+    if (hitStop>0) hitStop = Math.max(0, hitStop-ft);
+    else {
+      const nt = now();
+      checkMisses(nt);
+      const bi = Math.floor(nt/TUNE.beatDur);
+      if (bi>lastBeatIdx){ lastBeatIdx=bi; pulseAt=nt; }
+      if (ac && ac.state==='running') scheduleBeats();
+    }
   }
   render();
   requestAnimationFrame(frame);
 }
 
 /* ================= 输入 ================= */
-function tap(){
+function press(){
   if (!started || paused || dead) return;
-  judgeAtTime(now());
+  judgeAtTime(now() + latSec());
 }
-cv.addEventListener('pointerdown', function(e){ e.preventDefault(); tap(); });
-cv.addEventListener('touchstart', function(e){ e.preventDefault(); tap(); }, { passive:false });
+function release(){ releaseInput(); }
+cv.addEventListener('pointerdown', function(e){ e.preventDefault(); press(); });
+cv.addEventListener('touchstart', function(e){ e.preventDefault(); press(); }, { passive:false });
 cv.addEventListener('touchmove', function(e){ e.preventDefault(); }, { passive:false });
-addEventListener('keydown', function(e){ if (e.code === 'Space'){ e.preventDefault(); tap(); } });
+addEventListener('pointerup', release); addEventListener('pointercancel', release);
+addEventListener('touchend', release); addEventListener('touchcancel', release);
+addEventListener('keydown', function(e){ if (e.code==='Space'){ e.preventDefault(); press(); } });
+addEventListener('keyup', function(e){ if (e.code==='Space') release(); });
 document.getElementById('btnStart').addEventListener('click', startGame);
 document.getElementById('btnResume').addEventListener('click', resumePause);
 document.getElementById('btnAgain').addEventListener('click', function(){ reset(); startGame(); });
-btnSound.addEventListener('click', function(){
-  muted = !muted;
-  if (!muted) ensureAudio();
-  btnSound.textContent = muted ? '开启声音' : '关闭声音';
+btnPause.addEventListener('click', function(){
+  if (!started || dead) return;
+  if (!paused){ paused=true; pausedAtMusic=now(); if(ac&&ac.state==='running')ac.suspend().catch(function(){}); pauseEl.classList.remove('hidden'); }
+  else resumePause();
 });
+btnSound.addEventListener('click', function(){
+  muted = !muted; if (!muted) ensureAudio();
+  btnSound.textContent = muted ? '声音：关' : '声音：开';
+  btnSound.classList.toggle('on', !muted);
+});
+// 三档 BPM：下一局生效
+const bpmBtns = document.querySelectorAll('#bpm button');
+for (const b of bpmBtns){
+  if (+b.dataset.bpm === TUNE.bpm){ for (const x of bpmBtns) x.classList.remove('on'); b.classList.add('on'); }
+  b.addEventListener('click', function(){
+    TUNE.bpm = +this.dataset.bpm; saveNum('webgame.v1.beat.bpm', TUNE.bpm);
+    for (const x of bpmBtns) x.classList.toggle('on', x===this);
+  });
+}
+// 延迟校准：长按右上角 1s
+function updateLatLabel(){ latVal.textContent = TUNE.latencyOffset + ' ms'; }
+updateLatLabel();
+let tuneTimer = null;
+function startTune(){ clearTimeout(tuneTimer); tuneTimer = setTimeout(function(){ tunePanel.classList.remove('hidden'); }, 1000); }
+function stopTune(){ clearTimeout(tuneTimer); }
+btnTune.addEventListener('pointerdown', function(e){ e.stopPropagation(); startTune(); });
+btnTune.addEventListener('pointerup', function(e){ e.stopPropagation(); stopTune(); });
+btnTune.addEventListener('pointerleave', stopTune);
+btnTune.addEventListener('touchstart', function(e){ e.stopPropagation(); startTune(); }, { passive:false });
+btnTune.addEventListener('touchend', function(e){ e.stopPropagation(); stopTune(); });
+latSlider.addEventListener('input', function(){ TUNE.latencyOffset = +this.value; updateLatLabel(); });
+latSlider.addEventListener('change', function(){ saveNum('webgame.v1.beat.offset', TUNE.latencyOffset); });
+document.getElementById('latClose').addEventListener('click', function(){ tunePanel.classList.add('hidden'); });
 document.addEventListener('visibilitychange', function(){
   if (!document.hidden) return;
   if (!started || dead || paused) return;
-  paused = true;
-  pausedAtMusic = now();
+  paused = true; pausedAtMusic = now();
   if (ac && ac.state === 'running') ac.suspend().catch(function(){});
   pauseEl.classList.remove('hidden');
 });
@@ -403,7 +690,11 @@ window.__DBG = {
       t: started ? now() : 0, started:started, paused:paused, dead:dead,
       lives:lives, combo:combo, maxCombo:maxCombo, score:score,
       missTaps:missTaps, perfect:perfect, good:good, greenMiss:greenMiss,
-      muted:muted, chartLen:chart.length
+      muted:muted, chartLen:chart.length,
+      rating:rate(), holdNotes:(function(){ let k=0; for(const n of chart) if(n.kind==='hold')k++; return k; })(),
+      holdsHit:holdsHit, bpm:TUNE.bpm, practice:PRACTICE, latency:TUNE.latencyOffset,
+      judgeY:TUNE.judgeY, pps:TUNE.pps,
+      world:{ w:WORLD.w, h:WORLD.h }, clockWall:clockWall
     };
   },
   reset: reset,
@@ -413,23 +704,29 @@ window.__DBG = {
     if (!started || dead) return null;
     const k = kind || 'green';
     let target = null;
-    for (let i = 0; i < chart.length; i++){
+    for (let i=0;i<chart.length;i++){
       const n = chart[i];
-      if (n.kind === k && !n.consumed && n.t >= now() - 0.05){ target = n; break; }
+      const match = n.kind === k || (k === 'green' && n.kind === 'hold');
+      if (match && !n.consumed && !n.headDone && n.t >= now()-0.05){ target = n; break; }
     }
     if (!target) return null;
     return judgeAtTime(target.t + (dt || 0));
   },
+  // 调试注入：以“相对长按目标松手时刻”的偏移释放当前活跃长按
+  releaseAt: function(offset){
+    if (!activeHolds.length) return null;
+    const n = activeHolds[0];
+    releaseInput(n.t + n.dur + (offset || 0));
+    return n.result;
+  },
   setMuted: function(b){
-    muted = !!b;
-    if (!muted) ensureAudio();
-    btnSound.textContent = muted ? '开启声音' : '关闭声音';
+    muted = !!b; if (!muted) ensureAudio();
+    btnSound.textContent = muted ? '声音：关' : '声音：开';
+    btnSound.classList.toggle('on', !muted);
   }
 };
 
-resize();
-reset();
-requestAnimationFrame(frame);
+resize(); reset(); requestAnimationFrame(frame);
 })();
 </script>
 </body>
