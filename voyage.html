@@ -289,7 +289,7 @@ cv.addEventListener('pointerdown', e => {
   if (G.state==='port'){ portTap(p.x,p.y); return; }
   if (G.state!=='playing') return;
 
-  const rec = { id:e.pointerId, x0:p.x, y0:p.y, lastX:p.x, t0:performance.now(),
+  const rec = { id:e.pointerId, x0:p.x, y0:p.y, lastX:p.x, lastY:p.y, t0:performance.now(),
                 state:'PENDING', dx:0 };
   pointers.set(e.pointerId, rec);
 
@@ -317,7 +317,7 @@ cv.addEventListener('pointermove', e => {
   const rec = pointers.get(e.pointerId); if (!rec) return;
   const p = toLogical(e);
   const dx = p.x - rec.lastX;
-  rec.lastX = p.x;
+  rec.lastX = p.x; rec.lastY = p.y;
   rec.dx = p.x - rec.x0;
   if (rec.state==='PENDING' && Math.abs(rec.dx)>2 &&
       G.state==='playing' && !G.guide && !G.userPaused) rec.state='STEER';
@@ -326,7 +326,19 @@ cv.addEventListener('pointermove', e => {
   }
 }, { passive:true });
 
-function endPointer(e){ pointers.delete(e.pointerId); }
+function endPointer(e){
+  const rec = pointers.get(e.pointerId);
+  if (rec){
+    // 船区短按 = 划桨：手机拇指停在屏幕下半部，够不到航道里的节拍带。
+    // 判定窗不变，只是把"能点的地方"扩到拇指区；拖拽仍然只掌舵。
+    if (rec.state==='PENDING' && e.type==='pointerup'){
+      const ms = performance.now()-rec.t0;
+      const moved = Math.hypot(rec.lastX-rec.x0, rec.lastY-rec.y0);
+      if (ms<260 && moved<8) paddleTap();
+    }
+    pointers.delete(e.pointerId);
+  }
+}
 cv.addEventListener('pointerup', endPointer, { passive:true });
 cv.addEventListener('pointercancel', endPointer, { passive:true });
 
@@ -460,6 +472,10 @@ function writeSave(){
 }
 const saved = loadSave();
 
+/* 段内里程碑引导（米）：加速在 150 m 教一次，货箱在第一批之前教一次。
+   放在这里是因为 resetWorld 会在启动时读它。 */
+const GUIDE_AT = [[150,'throttle'],[340,'crate']];
+
 const G = {
   state:'title', time:0, dist:0, seg:0, speed:TUNE.speed.base,
   water:100, hull:5, cargo:0, shield:0, best:saved.best, runs:saved.runs,
@@ -467,9 +483,10 @@ const G = {
   ballast:false, dbgBallastUntil:0, pinBallast:false, drainT:0,
   throttle:false, dbgThrottle:false, sprayT:0,
   userPaused:false, helpOpen:false, guide:null, pendingGuide:-1, dbgSkipGuide:false,
-  toasts:[], crateS:80, crateNextX:1, reelCrate:null, reelHold:false, firstCrateDone:false,
+  guideNext:null, guideWait:0, msIdx:0,
+  toasts:[], crateS:470, crateNextX:1, reelCrate:null, reelHold:false, firstCrateDone:false,
   shieldFx:0, heartFx:0, cargoFx:0,
-  wavePhase:0, waveH:20, beatPhase:0, beatPulse:0,
+  wavePhase:0, waveH:20, beatPhase:0, beatPulse:0, beatGrade:'', beatGradeT:0,
   windSide:'L', windT:0, dryTimer:0, lowBeat:0,
   spawnS:TUNE.reef.firstS, decorS:30, lightTimer:0, lastReefX:99,
   firstReefDone:false, warnPulse:0,
@@ -488,13 +505,17 @@ function resetWorld(){
   for (const c of crates) c.alive=false;
   G.spawnS = G.dist + TUNE.reef.firstS;
   G.decorS = G.dist + 30;
-  G.crateS = G.dist + 80; G.crateNextX = 1; G.firstCrateDone=false;
+  G.crateS = G.dist + 470; G.crateNextX = 1; G.firstCrateDone=false;
   G.lightTimer=0; G.lastReefX=99;
   G.ballast=false; G.dbgBallastUntil=0; G.drainT=0;
   G.throttle=false; G.dbgThrottle=false; G.sprayT=0;
   G.reelCrate=null; G.reelHold=false;
   G.toasts.length=0;
   G.userPaused=false; G.helpOpen=false; G.guide=null; G.pendingGuide=-1;
+  G.guideNext=null; G.guideWait=0;
+  // 只补放"还没到的"里程碑：调试 setDist 跳到中段时不应该把 150 m 的引导补播一遍
+  const mi=GUIDE_AT.findIndex(([at])=>at>G.dist);
+  G.msIdx = mi<0 ? GUIDE_AT.length : mi;
   G.wavePhase=0; G.beatPhase=0; G.dryTimer=0;
   G.windSide='L'; G.windT=0; G.lookT=0;
 }
@@ -532,45 +553,60 @@ function pauseTap(p){
   else if (p.x>127&&p.x<247&&p.y>336&&p.y<380){ G.userPaused=false; startRun(); }
   else if (p.x>127&&p.x<247&&p.y>386&&p.y<430) G.helpOpen=true;
 }
-function startGuide(seg){
+function startGuide(key){
   if (G.state!=='playing' || G.dbgSkipGuide) return;
-  G.guide={ seg, t:0, dur:3.2 };
+  if (typeof key==='number') key=SEG_KEYS[key]||'steer';
+  if (!GUIDES[key]) return;
+  G.guide={ key, t:0, dur:3.2 };
   G.throttle=false; G.ballast=false; G.reelHold=false;
   pointers.clear(); clearKeys(); steerEvents.length=0;
 }
-function endGuide(){ G.guide=null; clearKeys(); }
+/* 引导排队：港口与段切换可能同时到，硬插会互相顶掉 */
+function queueGuide(key){
+  if (G.dbgSkipGuide) return;
+  if (G.guide){ G.pendingGuide=key; return; }
+  startGuide(key);
+}
+function endGuide(){
+  G.guide=null; clearKeys();
+  if (G.pendingGuide!=null && G.pendingGuide!==-1){
+    G.guideNext=G.pendingGuide; G.pendingGuide=-1; G.guideWait=0.35;
+  }
+}
 
 /* ============================================================
    7. 机制 — 掌舵 / 划桨 / 压舱 / 瞭望
    ============================================================ */
 function tapLane(x, side){
   if (G.state!=='playing' || G.guide || G.userPaused) return;
-  const seg=G.seg;
   // 瞭望（S4+）：左右判定；Space/中心点不猜边
-  if (seg>=3 && side!=='C'){
-    lookout(side==='L'?'L':'R');
-  }
-  // 划桨（S2+）：判定窗
-  if (seg>=1){
-    if (G.water<=0) return; // 淡水归零划桨失效
-    const period = 60/bpm();
-    const frac = G.beatPhase % 1;
-    const err = Math.min(frac,1-frac)*period;
-    let winP=TUNE.paddle.perfect, winG=TUNE.paddle.good, gain=0, grade='';
-    // 淡水低 → 判定窗 ×0.85
-    if (G.water<TUNE.res.low){ winP*=0.85; winG*=0.85; }
-    if (err<=winP){ gain=TUNE.paddle.gainP; grade='perfect'; }
-    else if (err<=winG){ gain=TUNE.paddle.gainG; grade='good'; }
-    else { gain=-TUNE.paddle.penalty; grade='miss'; }
-    // 桨只能把船推到巡航上限 12；18 是加速踏板的空间，避免完美连桨绕过踏板决策
-    const cap = G.speed > TUNE.speed.cruise ? TUNE.speed.max : TUNE.speed.cruise;
-    G.speed = clamp(G.speed+gain, TUNE.speed.min, cap);
-    G.water -= TUNE.res.waterPaddle;
-    G.beatPulse=1;
-    if (grade==='perfect') sfx('perfect'); else if (grade==='good') sfx('good');
-    burst(G.ship.x, 545, 8, '#9FD8F0', 120, 0.6, 200);
-    G.paddleFx = 1;
-  }
+  if (G.seg>=3 && side!=='C') lookout(side==='L'?'L':'R');
+  paddleTap();
+}
+/* 划桨（S2+）：唯一能把船速推回巡航 12 的手段，不划就衰减到 3。
+   判定窗一个字没改；v3.1 只放大"能点的地方"（见 pointerdown / 节拍带）。 */
+function paddleTap(){
+  if (G.state!=='playing' || G.guide || G.userPaused || G.seg<1) return;
+  if (G.water<=0) return; // 淡水归零划桨失效
+  const period = 60/bpm();
+  const frac = G.beatPhase % 1;
+  const err = Math.min(frac,1-frac)*period;
+  let winP=TUNE.paddle.perfect, winG=TUNE.paddle.good, gain=0, grade='';
+  // 淡水低 → 判定窗 ×0.85
+  if (G.water<TUNE.res.low){ winP*=0.85; winG*=0.85; }
+  if (err<=winP){ gain=TUNE.paddle.gainP; grade='perfect'; }
+  else if (err<=winG){ gain=TUNE.paddle.gainG; grade='good'; }
+  else { gain=-TUNE.paddle.penalty; grade='miss'; }
+  // 桨只能把船推到巡航上限 12；18 是加速踏板的空间，避免完美连桨绕过踏板决策
+  const cap = G.speed > TUNE.speed.cruise ? TUNE.speed.max : TUNE.speed.cruise;
+  G.speed = clamp(G.speed+gain, TUNE.speed.min, cap);
+  G.water -= TUNE.res.waterPaddle;
+  G.beatPulse=1;
+  G.beatGrade = grade==='miss' ? '−0.5' : `+${gain.toFixed(1)}`;
+  G.beatGradeT = 0.7;
+  if (grade==='perfect') sfx('perfect'); else if (grade==='good') sfx('good');
+  burst(G.ship.x, 545, 8, '#9FD8F0', 120, 0.6, 200);
+  G.paddleFx = 1;
 }
 
 /* 瞭望：点亮正确一侧；点亮后在前方放出货箱（原"点亮→长按"升级为"点亮→收绳"） */
@@ -655,6 +691,10 @@ function stepWorld(dt){
   const seg=G.seg, storm=seg===4;
   G.time+=dt;
   G.dist += G.speed*dt;
+  // 段内里程碑：加速 150m、货箱 340m（都在到达时暂停讲一次）
+  while (G.msIdx < GUIDE_AT.length && G.dist >= GUIDE_AT[G.msIdx][0]){
+    queueGuide(GUIDE_AT[G.msIdx][1]); G.msIdx++;
+  }
   // 节拍推进：beatPhase 以当前段 BPM 累加，供划桨判定与节拍线使用
   const beatPeriod = 60/bpm();
   G.beatPhase += dt/beatPeriod;
@@ -893,6 +933,7 @@ function stepFx(dt){
   G.flash=Math.max(0,G.flash-dt*4);
   G.shake=Math.max(0,G.shake-dt*30);
   G.beatPulse=Math.max(0,G.beatPulse-dt*3);
+  G.beatGradeT=Math.max(0,(G.beatGradeT||0)-dt);
   G.paddleFx=Math.max(0,(G.paddleFx||0)-dt*3);
   G.shieldFx=Math.max(0,G.shieldFx-dt*3);
   G.heartFx=Math.max(0,G.heartFx-dt*3);
@@ -960,7 +1001,7 @@ function choosePort(i){
 }
 function closePort(){
   G.state='playing'; G.portIdx=-1; G.portT=0;
-  if (G.pendingGuide>=0){ const g=G.pendingGuide; G.pendingGuide=-1; startGuide(g); }
+  if (G.pendingGuide!=null && G.pendingGuide!==-1){ const g=G.pendingGuide; G.pendingGuide=-1; startGuide(g); }
 }
 function leavePort(){ if (G.state==='port' && G.portIdx<0) closePort(); }
 function portTap(x,y){
@@ -1220,14 +1261,46 @@ function drawHUD(){
 function drawBeat(){
   if (G.seg<1||G.seg>4) return;
   const p=G.beatPhase%1;
-  const d=1-p; // 收拢进度
-  const y=388, mid=187;
-  ctx.strokeStyle=rgba(C.moon,0.35+0.4*p);
-  ctx.lineWidth=1.5;
-  ctx.beginPath(); ctx.moveTo(40+d*(mid-40-6),y); ctx.lineTo(mid-6,y); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(335-d*(335-mid-6),y); ctx.lineTo(mid+6,y); ctx.stroke();
-  ctx.fillStyle=rgba(C.moon,0.5+0.5*G.beatPulse);
-  ctx.beginPath(); ctx.arc(mid,y,2+G.beatPulse*3,0,TAU); ctx.fill();
+  const d=1-p;                       // 收拢进度：1 → 0，拍点时两桨到中线
+  const y=372, mid=187, bh=52;
+  const slow = G.speed < TUNE.speed.cruise - 0.2 ? 1 : 0;
+  // 桨区：整条半透明带就是可点区域。v3.1 之前只有一条 1.5px 的线，
+  // 手机上既戳不中也看不出"这是一排可以点的东西"。
+  ctx.fillStyle=rgba(C.moon,0.035);
+  roundRect(46,y-bh/2,283,bh,bh/2); ctx.fill();
+  ctx.strokeStyle=rgba(slow?C.lamp:C.moon,0.10+0.10*slow);
+  ctx.lineWidth=1; roundRect(46,y-bh/2,283,bh,bh/2); ctx.stroke();
+  // 两片桨：桨杆 + 桨叶，从两侧划向中线
+  const off=34+d*64;
+  for (const sd of [-1,1]){
+    const x0=mid+sd*(off+18), x1=mid+sd*24;
+    ctx.strokeStyle=rgba(C.moon,0.38+0.32*p);
+    ctx.lineWidth=2.2;
+    ctx.beginPath(); ctx.moveTo(x0,y); ctx.lineTo(x1,y); ctx.stroke();
+    ctx.fillStyle=rgba(C.moon,0.42+0.38*p);
+    roundRect(x0-6.5,y-4.5,13,9,3); ctx.fill();
+  }
+  // 命中脉冲：只在刚点过时扩散，避免常驻一个比屏幕还大的圆
+  if (G.beatPulse>0.02){
+    ctx.strokeStyle=rgba(C.lamp,0.40*G.beatPulse);
+    ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(mid,y,7+(1-G.beatPulse)*22,0,TAU); ctx.stroke();
+  }
+  ctx.fillStyle=rgba(C.lamp,0.5+0.5*G.beatPulse);
+  ctx.beginPath(); ctx.arc(mid,y,3.4+3.4*G.beatPulse,0,TAU); ctx.fill();
+  // 这一拍的结果：让"点一下 = 加速"有数字回报
+  if (G.beatGradeT>0){
+    const a=clamp(G.beatGradeT/0.7,0,1);
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillStyle=rgba(G.beatGrade.charAt(0)==='−'?C.danger:C.lamp, a);
+    ctx.font='600 14px ui-monospace, monospace';
+    ctx.fillText(G.beatGrade, mid, y-40-a*10);
+    ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+  }
+  ctx.fillStyle=rgba(C.moon,0.50); ctx.font='9px "PingFang SC", sans-serif';
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText('划桨', 64, y);
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
 }
 
 function drawFog(){
@@ -1385,13 +1458,25 @@ function drawToasts(){
 }
 
 /* ---------- 阶段引导：只有图形 + 2–4 字关键词，没有句子 ---------- */
-const GUIDES=[
-  { anim:'steer',   kw:'航向', keys:'A D ← →' },
-  { anim:'paddle',  kw:'划桨', keys:'点 / 空格' },
-  { anim:'ballast', kw:'压舱', keys:'按住 / S ↓' },
-  { anim:'look',    kw:'瞭望', keys:'Q E' },
-  { anim:'all',     kw:'叠加', keys:'全部' }
-];
+/* 引导词条：label/span 只是位置标签，kw 是机制名，keys 是键位，
+   hint 是一行"这东西干什么用"的短句（v3.1 起允许，仍然不写长句）。 */
+const GUIDES = {
+  steer:   { label:'S1 内湾', span:'0–300m', anim:'steer', kw:'航向', keys:'A D ← →',
+             hint:'拖动下半屏左右移动，避开礁石' },
+  throttle:{ label:'S1 内湾', span:'150m', anim:'throttle', kw:'加速', keys:'按住表盘 / W ↑ Shift',
+             hint:'按住表盘提速，更快但更耗淡水' },
+  paddle:  { label:'S2 近海', span:'300–1100m', anim:'paddle', kw:'划桨', keys:'点航道 / 空格',
+             hint:'跟着节拍一直点，船速才停在 12' },
+  crate:   { label:'S2 近海', span:'货箱', anim:'crate', kw:'打捞', keys:'按住货箱 / F',
+             hint:'让指针停在绿区，拉上船得 1 货' },
+  ballast: { label:'S3 外海', span:'1100–1900m', anim:'ballast', kw:'压舱', keys:'按住 / S ↓',
+             hint:'浪峰压来前按住，船头抬起不进水' },
+  look:    { label:'S4 雾区', span:'1900–2600m', anim:'look', kw:'瞭望', keys:'Q E',
+             hint:'光点在哪边就点哪边，漏掉掉 1 心' },
+  all:     { label:'S5 风暴', span:'2600–3000m', anim:'all', kw:'叠加', keys:'全部',
+             hint:'四种操作同时来，按住加速冲过去' }
+};
+const SEG_KEYS = ['steer','paddle','ballast','look','all'];
 function drawGuideAnim(kind,cx,cy,t){
   ctx.save();
   if (kind==='steer'){
@@ -1404,6 +1489,26 @@ function drawGuideAnim(kind,cx,cy,t){
       ctx.beginPath(); ctx.moveTo(cx+s*96,cy-8); ctx.lineTo(cx+s*88,cy); ctx.lineTo(cx+s*96,cy+8); ctx.stroke();
     }
     ctx.fillStyle=rgba(C.lamp,0.9); ctx.beginPath(); ctx.arc(x,cy+30,5,0,TAU); ctx.fill();
+  } else if (kind==='throttle'){
+    // 表盘 + 指针扫到红区 + 按压的手
+    const r=32, a0=Math.PI*0.75, sweep=Math.PI*1.5;
+    const k=0.45+0.45*Math.sin(t*2.2);
+    ctx.strokeStyle=rgba(C.moon,0.22); ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(cx,cy,r,a0,a0+sweep); ctx.stroke();
+    ctx.strokeStyle=rgba(C.danger,0.5); ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(cx,cy,r,a0+sweep*0.72,a0+sweep); ctx.stroke();
+    ctx.strokeStyle=rgba(C.lamp,0.9); ctx.lineWidth=3;
+    ctx.beginPath(); ctx.arc(cx,cy,r-5,a0,a0+sweep*k); ctx.stroke();
+    const a=a0+sweep*k;
+    ctx.strokeStyle='rgba(255,255,255,0.9)'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx+Math.cos(a)*(r-10),cy+Math.sin(a)*(r-10)); ctx.stroke();
+    ctx.fillStyle=rgba(C.moon,0.5); ctx.beginPath(); ctx.arc(cx,cy,3,0,TAU); ctx.fill();
+    // 按压的拇指：表盘右下，随呼吸下沉
+    const dip=Math.sin(t*3)>0.2?2:0;
+    ctx.fillStyle=rgba(C.lamp,0.9);
+    ctx.beginPath(); ctx.arc(cx+30,cy+30+dip,6,0,TAU); ctx.fill();
+    ctx.strokeStyle=rgba(C.lamp,0.35); ctx.lineWidth=1;
+    ctx.beginPath(); ctx.arc(cx+30,cy+30+dip,11,0,TAU); ctx.stroke();
   } else if (kind==='paddle'){
     const ph=(t*1.25)%1, d=1-ph;
     ctx.strokeStyle=rgba(C.moon,0.4); ctx.lineWidth=1.5;
@@ -1412,6 +1517,24 @@ function drawGuideAnim(kind,cx,cy,t){
     ctx.fillStyle=rgba(C.moon,0.7); ctx.beginPath(); ctx.arc(cx,cy,3,0,TAU); ctx.fill();
     if (ph<0.25){ ctx.strokeStyle=rgba(C.lamp,0.7*(1-ph/0.25)); ctx.lineWidth=2; ctx.beginPath(); ctx.arc(cx,cy,6+ph*80,0,TAU); ctx.stroke(); }
     ctx.fillStyle=rgba(C.lamp,0.9); ctx.beginPath(); ctx.arc(cx,cy+34,5,0,TAU); ctx.fill();
+  } else if (kind==='crate'){
+    // 左：漂在水上的货箱；中：缆绳；右：张力槽（绿区 + 上下扫的指针）
+    const bx=cx-66, by=cy-8;
+    ctx.fillStyle='#5A3F22'; ctx.fillRect(bx,by,34,26);
+    ctx.strokeStyle='rgba(232,197,106,0.85)'; ctx.lineWidth=1.6; ctx.strokeRect(bx,by,34,26);
+    ctx.beginPath(); ctx.moveTo(bx,by+13); ctx.lineTo(bx+34,by+13);
+    ctx.moveTo(bx+11,by); ctx.lineTo(bx+11,by+26); ctx.moveTo(bx+23,by); ctx.lineTo(bx+23,by+26); ctx.stroke();
+    ctx.strokeStyle=rgba(C.moon,0.55); ctx.lineWidth=1.4;
+    ctx.beginPath(); ctx.moveTo(bx+34,by+4); ctx.quadraticCurveTo(cx+2,cy-34,cx+52,cy-16); ctx.stroke();
+    const gx=cx+48, gy=cy-46, gh=92;
+    ctx.fillStyle='rgba(200,216,232,0.10)'; roundRect(gx-7,gy,14,gh,7); ctx.fill();
+    ctx.fillStyle='rgba(93,187,122,0.42)'; ctx.fillRect(gx-5,gy+gh*0.30,10,gh*0.40);
+    ctx.fillStyle='rgba(93,187,122,0.85)'; ctx.fillRect(gx-8,gy+gh*0.30,2,gh*0.40); ctx.fillRect(gx+6,gy+gh*0.30,2,gh*0.40);
+    const np=0.5+0.5*Math.sin(t*2.6);
+    ctx.fillStyle=rgba(C.lamp,0.95); ctx.fillRect(gx-6,gy+gh*np,12,3);
+    ctx.strokeStyle=rgba(C.moon,0.25); ctx.lineWidth=1; roundRect(gx-7,gy,14,gh,7); ctx.stroke();
+    // 按在货箱上的拇指
+    ctx.fillStyle=rgba(C.lamp,0.9); ctx.beginPath(); ctx.arc(bx+17,by+40,6,0,TAU); ctx.fill();
   } else if (kind==='ballast'){
     ctx.strokeStyle='rgba(143,180,216,0.5)'; ctx.lineWidth=1.5;
     ctx.beginPath();
@@ -1452,26 +1575,28 @@ function drawGuideAnim(kind,cx,cy,t){
 }
 function drawGuide(){
   if (!G.guide) return;
-  const g=G.guide, d=GUIDES[g.seg], t=g.t;
+  const g=G.guide, d=GUIDES[g.key]||GUIDES.steer, t=g.t;
   ctx.fillStyle='rgba(5,10,20,0.46)'; ctx.fillRect(0,0,375,667);
   ctx.fillStyle='rgba(7,14,24,0.94)'; roundRect(37,148,301,330,14); ctx.fill();
   ctx.strokeStyle='rgba(200,216,232,0.22)'; ctx.lineWidth=1; roundRect(37,148,301,330,14); ctx.stroke();
   ctx.textAlign='left'; ctx.textBaseline='middle';
   ctx.fillStyle=C.moon; ctx.font='600 14px "PingFang SC", sans-serif';
-  ctx.fillText(`S${g.seg+1} ${SEGS[g.seg].name}`, 56, 172);
-  const from=g.seg?TUNE.dist.segs[g.seg-1]:0, to=TUNE.dist.segs[g.seg];
+  ctx.fillText(d.label, 56, 172);
   ctx.textAlign='right'; ctx.fillStyle=rgba(C.moon,0.55); ctx.font='9px ui-monospace, monospace';
-  ctx.fillText(`${from}–${to}m`, 319, 172);
-  drawGuideAnim(d.anim, 187, 252, t);
+  ctx.fillText(d.span, 319, 172);
+  drawGuideAnim(d.anim, 187, 240, t);
   ctx.textAlign='center'; ctx.fillStyle=C.moon; ctx.font='600 26px "PingFang SC", sans-serif';
-  ctx.fillText(d.kw, 187, 360);
+  ctx.fillText(d.kw, 187, 338);
   ctx.fillStyle=rgba(C.moon,0.62); ctx.font='11px ui-monospace, monospace';
-  ctx.fillText(d.keys, 187, 390);
+  ctx.fillText(d.keys, 187, 364);
+  // 一行短句：说明这个机制"干什么用的"，不是操作手册
+  ctx.fillStyle=rgba(C.moon,0.80); ctx.font='11px "PingFang SC", sans-serif';
+  ctx.fillText(d.hint, 187, 390);
   const p=clamp(t/g.dur,0,1);
-  ctx.fillStyle='rgba(200,216,232,0.15)'; ctx.fillRect(70,438,235,2);
-  ctx.fillStyle=rgba(C.lamp,0.7); ctx.fillRect(70,438,235*p,2);
+  ctx.fillStyle='rgba(200,216,232,0.15)'; ctx.fillRect(70,442,235,2);
+  ctx.fillStyle=rgba(C.lamp,0.7); ctx.fillRect(70,442,235*p,2);
   ctx.textAlign='right'; ctx.fillStyle=rgba(C.moon,0.45); ctx.font='9px "PingFang SC", sans-serif';
-  ctx.fillText('跳过',319,458);
+  ctx.fillText('跳过',319,462);
   ctx.textAlign='left'; ctx.textBaseline='alphabetic';
 }
 
@@ -2801,6 +2926,11 @@ const STEP=1/60;
 let acc=0, last=performance.now();
 function step(dt){
   if (G.userPaused) return;
+  // 排队的引导（港口/里程碑可能撞在一起）：前一张结束后 0.35s 再弹下一张
+  if (!G.guide && G.guideNext && G.state==='playing' && !G.dbgSkipGuide){
+    G.guideWait -= dt;
+    if (G.guideWait<=0){ const k=G.guideNext; G.guideNext=null; startGuide(k); }
+  }
   if (G.guide){
     G.guide.t += dt;
     G.time += dt;
@@ -2903,7 +3033,8 @@ window.__DBG = {
       parts:parts.filter(p=>p.alive).length,
       windSide:G.windSide, dryTimer:G.dryTimer, time:G.time,
       result:G.result, best:G.best, throttle:G.throttle,
-      paused:!!G.userPaused, guide:G.guide?{seg:G.guide.seg,t:+G.guide.t.toFixed(2)}:null,
+      paused:!!G.userPaused, guide:G.guide?{key:G.guide.key,t:+G.guide.t.toFixed(2)}:null,
+      beatGrade:G.beatGrade||'',
       reel:!!G.reelCrate, ballastBtn:ballastBtnOn(), lookBtn:lookBtnOn()
     };
   },
@@ -2913,7 +3044,7 @@ window.__DBG = {
   start(){ startRun(); },
   guideOn(v){ G.dbgSkipGuide=!v; },
   guideSkip(){ endGuide(); },
-  showGuide(seg){ G.dbgSkipGuide=false; startGuide(seg|0); },
+  showGuide(k){ G.dbgSkipGuide=false; startGuide(typeof k==='string'?k:(k|0)); },
   setDist(m){
     if (G.state!=='playing') startRun();
     G.dist=m;
