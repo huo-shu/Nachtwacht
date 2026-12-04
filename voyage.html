@@ -45,16 +45,20 @@ const TUNE = {
 
   paddle: { bpm: 96, perfect: 0.09, good: 0.18, gainP: 1.2, gainG: 0.6, penalty: 0.5 },
   ballast: { waveT: 3.5, waveH: [20, 60], holdT: 0.25, lift: 12, cost: 0.2, killAngle: -8 },
-  lookout: { vis: 200, gap: [1.8, 2.5], windT: 8, holdT: 0.4 },
+  lookout: { vis: 200, gap: [1.8, 2.5], windT: 8 },
+
+  // 货物：世界坐标里的漂浮货箱 + 张力收绳小游戏
+  crate: { gap: [220, 280], lead: 120, hookD: 22, hw: 1.0, hgt: 1.0,
+           band: [0.50, 0.28], needle: [0.70, 1.20], hold: [0.80, 1.40] },
+  shield: { max: 3, costWater: 20 },
 
   storm: { bpm: 132, waveH: 80, lookMul: 0.8, vis: 120 },
 
   res: { water: 100, waterBase: 0.08, waterPaddle: 0.08, low: 30, hull: 5, cargo: 6, cargoCost: 8 },
 
-  port: { refill: 40, repair: 2, soothe: 20 },
-  trust: { init: 2, max: 3 },
+  port: { refill: 40, repair: 2 },
 
-  fx: { poolParts: 200, poolReefs: 24, poolLights: 12 }
+  fx: { poolParts: 200, poolReefs: 24, poolLights: 12, poolCrates: 10 }
 };
 
 const SEGS = [
@@ -236,13 +240,18 @@ function bgmTick(dt, seg){
    4. 输入 — 原生 Pointer Events，双指 pointerId 独立
    ============================================================ */
 const pointers = new Map();
-let tapQueue = [];            // { x, side, heldMs }
-let holdQueue = [];           // { ms }
+let tapQueue = [];            // { x, side }
 let steerEvents = [];         // 累计 dx
-let keySpace = false, keyThrottle = false;
+let keySpace=false, keyThrottle=false, keySteerL=false, keySteerR=false;
+let keyBallast=false, keyReel=false;
+const STEER_KEY_V = 260;      // 键盘航向速度 px/s
 
-// 加速踏板：右下角，按住即推速（拇指区，不与航道点击/压舱长按冲突）
-const THROTTLE = { x:321, y:596, r:27, hit:36 };
+// 三个逐步出现的控制：压舱 S3 起、瞭望 S4 起、加速表盘全程
+const THROTTLE = { x:321, y:596, r:32, hit:42 };
+const BALLAST_BTN = { x:56, y:596, r:25, hit:33 };
+const LOOK_BTN = { x:150, y:596, w:92, h:40 };
+function ballastBtnOn(){ return G.state==='playing' && !G.guide && !G.userPaused && G.seg>=2; }
+function lookBtnOn(){ return G.state==='playing' && !G.guide && !G.userPaused && G.seg>=3; }
 
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d', { alpha:true });
@@ -272,17 +281,34 @@ const isLane = y => y>=TUNE.hudH && y<TUNE.laneBottom;
 cv.addEventListener('pointerdown', e => {
   ensureAudio();
   const p = toLogical(e);
-  const rec = { id:e.pointerId, x0:p.x, y0:p.y, lastX:p.x, t0:performance.now(),
-                state:'PENDING', dx:0, heldMs:0, longUsed:false };
-  pointers.set(e.pointerId, rec);
+  // 引导：0.45s 后可点任意处跳过
+  if (G.guide){ if (G.guide.t>0.45) endGuide(); return; }
+  if (G.userPaused){ pauseTap(p); return; }
   if (G.state==='title'){ startRun(); return; }
   if (G.state==='result'){ if (p.x>127 && p.x<247 && p.y>390 && p.y<436) startRun(); return; }
-  if (G.state==='port'){ portTap(p.x); return; }
-  if (G.state==='playing' && isLane(p.y)){
-    // 划桨 / 瞭望：pointerdown 立即判定（DESIGN §1.1）
+  if (G.state==='port'){ portTap(p.x,p.y); return; }
+  if (G.state!=='playing') return;
+
+  const rec = { id:e.pointerId, x0:p.x, y0:p.y, lastX:p.x, t0:performance.now(),
+                state:'PENDING', dx:0 };
+  pointers.set(e.pointerId, rec);
+
+  // 1) 点货箱 = 收绳，优先于航道点击
+  if (tryHook(p.x,p.y,rec)) return;
+  // 2) 航道点击 = 划桨 / 瞭望
+  if (isLane(p.y)){
     rec.state='TAP';
     tapQueue.push({ x:p.x, side: p.x<187?'L':'R' });
-  } else if (G.state==='playing' && Math.hypot(p.x-THROTTLE.x, p.y-THROTTLE.y) <= THROTTLE.hit){
+    return;
+  }
+  // 3) 底部按钮：压舱 / 瞭望 / 加速表盘
+  if (ballastBtnOn() && Math.hypot(p.x-BALLAST_BTN.x,p.y-BALLAST_BTN.y) <= BALLAST_BTN.hit){
+    rec.state='BALLAST_BTN'; return;
+  }
+  if (lookBtnOn() && Math.abs(p.x-LOOK_BTN.x)<=LOOK_BTN.w/2+6 && Math.abs(p.y-LOOK_BTN.y)<=LOOK_BTN.h/2+8){
+    rec.state='LOOK'; lookout(p.x<LOOK_BTN.x?'L':'R'); return;
+  }
+  if (Math.hypot(p.x-THROTTLE.x,p.y-THROTTLE.y) <= THROTTLE.hit){
     rec.state='THROTTLE';
   }
 }, { passive:true });
@@ -293,35 +319,70 @@ cv.addEventListener('pointermove', e => {
   const dx = p.x - rec.lastX;
   rec.lastX = p.x;
   rec.dx = p.x - rec.x0;
-  if (rec.state==='PENDING' && Math.abs(rec.dx)>2) rec.state='STEER';
-  if (rec.state==='STEER' && G.state==='playing'){
+  if (rec.state==='PENDING' && Math.abs(rec.dx)>2 &&
+      G.state==='playing' && !G.guide && !G.userPaused) rec.state='STEER';
+  if (rec.state==='STEER' && G.state==='playing' && !G.guide && !G.userPaused){
     steerEvents.push(dx);
   }
 }, { passive:true });
 
-function endPointer(e){
-  const rec = pointers.get(e.pointerId); if (!rec) return;
-  const held = performance.now()-rec.t0;
-  // 按住 ≥250ms 即视为"长按"（此时 state 已转 BALLAST，故不能再要求 PENDING）
-  if (rec.state!=='THROTTLE' && held>=TUNE.ballast.holdT*1000) holdQueue.push({ ms:held });
-  pointers.delete(e.pointerId);
-}
+function endPointer(e){ pointers.delete(e.pointerId); }
 cv.addEventListener('pointerup', endPointer, { passive:true });
 cv.addEventListener('pointercancel', endPointer, { passive:true });
 
+function clearKeys(){
+  keySpace=false; keyThrottle=false; keySteerL=false; keySteerR=false;
+  keyBallast=false; keyReel=false;
+}
 addEventListener('keydown', e => {
-  if (e.code==='Space'){ keySpace=true; ensureAudio();
-    if (G.state==='title'||G.state==='result') startRun(); }
-  if (e.code==='KeyW'||e.code==='ArrowUp'||e.code==='ShiftLeft'||e.code==='ShiftRight'){
-    keyThrottle=true; e.preventDefault();
+  const code=e.code;
+  if (code==='Escape'){
+    e.preventDefault();
+    if (G.guide){ if (G.guide.t>0.3) endGuide(); return; }
+    if (G.userPaused){ if (G.helpOpen) G.helpOpen=false; else togglePause(false); return; }
+    if (G.state==='playing') togglePause(true);
+    return;
   }
+  if (G.guide){
+    if (code==='Space'||code==='Enter'){ if (G.guide.t>0.45) endGuide(); e.preventDefault(); }
+    return;
+  }
+  if (G.userPaused) return;
+  if (code==='Space'){
+    if (!e.repeat){ keySpace=true; ensureAudio();
+      if (G.state==='title'||G.state==='result') startRun(); }
+    e.preventDefault(); return;
+  }
+  if (code==='KeyW'||code==='ArrowUp'||code==='ShiftLeft'||code==='ShiftRight'){ keyThrottle=true; e.preventDefault(); }
+  if (code==='KeyA'||code==='ArrowLeft'){ keySteerL=true; e.preventDefault(); }
+  if (code==='KeyD'||code==='ArrowRight'){ keySteerR=true; e.preventDefault(); }
+  if (code==='KeyS'||code==='ArrowDown'){ keyBallast=true; e.preventDefault(); }
+  if (code==='KeyF'){ keyReel=true; e.preventDefault(); }
+  if (!e.repeat && code==='KeyQ'){ lookout('L'); e.preventDefault(); }
+  if (!e.repeat && code==='KeyE'){ lookout('R'); e.preventDefault(); }
 });
 addEventListener('keyup', e => {
-  if (e.code==='Space') keySpace=false;
-  if (e.code==='KeyW'||e.code==='ArrowUp'||e.code==='ShiftLeft'||e.code==='ShiftRight') keyThrottle=false;
+  const code=e.code;
+  if (code==='Space') keySpace=false;
+  if (code==='KeyW'||code==='ArrowUp'||code==='ShiftLeft'||code==='ShiftRight') keyThrottle=false;
+  if (code==='KeyA'||code==='ArrowLeft') keySteerL=false;
+  if (code==='KeyD'||code==='ArrowRight') keySteerR=false;
+  if (code==='KeyS'||code==='ArrowDown') keyBallast=false;
+  if (code==='KeyF') keyReel=false;
+});
+addEventListener('blur', ()=>{
+  clearKeys(); pointers.clear(); steerEvents.length=0;
+  if (G.state==='playing' && !G.guide && !G.userPaused) togglePause(true);
+});
+document.addEventListener('visibilitychange', ()=>{
+  if (document.hidden && G.state==='playing' && !G.guide && !G.userPaused) togglePause(true);
 });
 
 function inputStep(dt){
+  if (G.guide || G.userPaused){
+    G.throttle=false; G.ballast=false; G.reelHold=false;
+    return;
+  }
   // 压舱：PENDING 持续 250ms → BALLAST（在固定步长内判定，避免 setTimeout 漂移）
   const now = performance.now();
   for (const rec of pointers.values()){
@@ -330,26 +391,30 @@ function inputStep(dt){
       sfx('ballast');
     }
   }
-  G.ballast = G.pinBallast || (G.dbgBallastUntil > G.time) ||
-              [...pointers.values()].some(r=>r.state==='BALLAST');
-  // 加速：键盘 / 踏板按住 / 调试钩子
+  G.ballast = G.pinBallast || (G.dbgBallastUntil > G.time) || keyBallast ||
+              [...pointers.values()].some(r=>r.state==='BALLAST'||r.state==='BALLAST_BTN');
+  // 加速：键盘 / 表盘按住 / 调试钩子
   G.throttle = !!(keyThrottle || G.dbgThrottle ||
                   [...pointers.values()].some(r=>r.state==='THROTTLE'));
-  // 掌舵
+  // 收绳：F 或按住货箱
+  G.reelHold = !!(keyReel || [...pointers.values()].some(r=>r.state==='REEL'));
+  // 掌舵：拖拽 + 键盘（A/D、←/→）
   let dxSum=0; for (const d of steerEvents) dxSum+=d; steerEvents.length=0;
-  if (dxSum){
-    const k = TUNE.steer.gain;
-    G.ship.x = clamp(G.ship.x + dxSum*k, TUNE.steer.xMin, TUNE.steer.xMax);
-    G.ship.roll = clamp(dxSum*k*TUNE.steer.rollK, -12*D2R, 12*D2R);
+  const kx = (keySteerR?1:0) - (keySteerL?1:0);
+  if (dxSum || kx){
+    const dxPx = dxSum*TUNE.steer.gain + kx*STEER_KEY_V*dt;
+    G.ship.x = clamp(G.ship.x + dxPx, TUNE.steer.xMin, TUNE.steer.xMax);
+    const rollPx = dxSum*TUNE.steer.gain + kx*10;
+    G.ship.roll = clamp(rollPx*TUNE.steer.rollK, -12*D2R, 12*D2R);
   } else {
     G.ship.roll *= Math.pow(0.86, dt*60);
   }
   // 点击（划桨 / 瞭望）
   for (const tap of tapQueue) tapLane(tap.x, tap.side);
   tapQueue.length=0;
-  for (const h of holdQueue) G.holdPulse = Math.max(G.holdPulse, h.ms/1000);
-  holdQueue.length=0;
   if (keySpace){ tapLane(187,'C'); keySpace=false; }
+  // F 按住：货箱进入范围即自动挂钩
+  if (G.reelHold && !G.reelCrate) tryHookKey();
 }
 
 /* ============================================================
@@ -365,6 +430,7 @@ function spawn(pool, o){
 const parts  = makePool(TUNE.fx.poolParts);
 const reefs  = makePool(TUNE.fx.poolReefs);
 const lights = makePool(TUNE.fx.poolLights);
+const crates = makePool(TUNE.fx.poolCrates);
 
 function burst(x,y,n,color,speed=120,life=0.8,grav=200){
   for (let i=0;i<n;i++){
@@ -382,15 +448,13 @@ function loadSave(){
   try {
     return {
       best: +(localStorage.getItem(SAVE_KEY+'best')||0),
-      trust: JSON.parse(localStorage.getItem(SAVE_KEY+'trust')||'[2,2,2]'),
       runs: +(localStorage.getItem(SAVE_KEY+'runs')||0)
     };
-  } catch(e){ return { best:0, trust:[2,2,2], runs:0 }; }
+  } catch(e){ return { best:0, runs:0 }; }
 }
 function writeSave(){
   try {
     localStorage.setItem(SAVE_KEY+'best', String(G.best));
-    localStorage.setItem(SAVE_KEY+'trust', JSON.stringify(G.trust));
     localStorage.setItem(SAVE_KEY+'runs', String(G.runs));
   } catch(e){}
 }
@@ -398,18 +462,21 @@ const saved = loadSave();
 
 const G = {
   state:'title', time:0, dist:0, seg:0, speed:TUNE.speed.base,
-  water:100, hull:5, cargo:0, trust:saved.trust.slice(), best:saved.best, runs:saved.runs,
+  water:100, hull:5, cargo:0, shield:0, best:saved.best, runs:saved.runs,
   ship:{ x:187, roll:0, pitch:0 },
-  ballast:false, dbgBallastUntil:0, holdPulse:0, pinBallast:false, drainT:0,
+  ballast:false, dbgBallastUntil:0, pinBallast:false, drainT:0,
   throttle:false, dbgThrottle:false, sprayT:0,
+  userPaused:false, helpOpen:false, guide:null, pendingGuide:-1, dbgSkipGuide:false,
+  toasts:[], crateS:80, crateNextX:1, reelCrate:null, reelHold:false, firstCrateDone:false,
+  shieldFx:0, heartFx:0, cargoFx:0,
   wavePhase:0, waveH:20, beatPhase:0, beatPulse:0,
   windSide:'L', windT:0, dryTimer:0, lowBeat:0,
   spawnS:TUNE.reef.firstS, decorS:30, lightTimer:0, lastReefX:99,
-  hint:0, hintDone:false, warnPulse:0,
+  firstReefDone:false, warnPulse:0,
   flash:0, shake:0, lookSide:null, lookT:0, lookHits:0, lookMiss:0, lightning:0,
   segBlend:1, segFrom:0, segTo:0,
   portIdx:-1, portT:0, result:'', resultSub:'',
-  seaTick:0, lighthouse:0, snapPrev:null
+  seaTick:0, lighthouse:0, snapPrev:null, gallery:false
 };
 function waterMax(){ return TUNE.res.water - G.cargo*TUNE.res.cargoCost; }
 function bpm(){ return SEGS[G.seg].bpm; }
@@ -418,48 +485,70 @@ function resetWorld(){
   for (const p of parts) p.alive=false;
   for (const p of reefs) p.alive=false;
   for (const p of lights) p.alive=false;
+  for (const c of crates) c.alive=false;
   G.spawnS = G.dist + TUNE.reef.firstS;
   G.decorS = G.dist + 30;
+  G.crateS = G.dist + 80; G.crateNextX = 1; G.firstCrateDone=false;
   G.lightTimer=0; G.lastReefX=99;
-  G.ballast=false; G.dbgBallastUntil=0; G.holdPulse=0; G.drainT=0;
+  G.ballast=false; G.dbgBallastUntil=0; G.drainT=0;
   G.throttle=false; G.dbgThrottle=false; G.sprayT=0;
+  G.reelCrate=null; G.reelHold=false;
+  G.toasts.length=0;
+  G.userPaused=false; G.helpOpen=false; G.guide=null; G.pendingGuide=-1;
   G.wavePhase=0; G.beatPhase=0; G.dryTimer=0;
   G.windSide='L'; G.windT=0; G.lookT=0;
 }
 function startRun(){
   _seed = (Date.now() ^ (G.runs*2654435761)) >>> 0;
   G.state='playing'; G.time=0; G.dist=0; G.seg=0;
-  G.speed=TUNE.speed.base; G.water=100; G.hull=5; G.cargo=0;
-  G.trust=[TUNE.trust.init,TUNE.trust.init,TUNE.trust.init];
+  G.speed=TUNE.speed.base; G.water=100; G.hull=5; G.cargo=0; G.shield=0;
   G.ship.x=187; G.ship.roll=0; G.ship.pitch=0;
-  G.hint=3; G.hintDone=false; G.firstReefDone=false; G.result=''; G.portIdx=-1;
+  G.firstReefDone=false; G.result=''; G.portIdx=-1;
   G.flash=0; G.shake=0; G.lookHits=0; G.lookMiss=0;
   G.segBlend=1; G.segFrom=0; G.segTo=0; G.lighthouse=0;
+  G.shieldFx=0; G.heartFx=0; G.cargoFx=0;
   resetWorld();
   G.runs++; writeSave();
+  startGuide(0);
 }
+
+/* ============================================================
+   6B. 暂停 / 阶段引导
+   ============================================================ */
+function togglePause(v){
+  if (G.state!=='playing') return;
+  const next = v===undefined ? !G.userPaused : !!v;
+  G.userPaused=next;
+  if (!next) G.helpOpen=false;
+  clearKeys(); pointers.clear(); steerEvents.length=0;
+  G.throttle=false; G.ballast=false; G.reelHold=false;
+}
+function pauseTap(p){
+  if (G.helpOpen){
+    if (p.x>127&&p.x<247&&p.y>520&&p.y<560) G.helpOpen=false;
+    return;
+  }
+  if (p.x>127&&p.x<247&&p.y>286&&p.y<330) togglePause(false);
+  else if (p.x>127&&p.x<247&&p.y>336&&p.y<380){ G.userPaused=false; startRun(); }
+  else if (p.x>127&&p.x<247&&p.y>386&&p.y<430) G.helpOpen=true;
+}
+function startGuide(seg){
+  if (G.state!=='playing' || G.dbgSkipGuide) return;
+  G.guide={ seg, t:0, dur:3.2 };
+  G.throttle=false; G.ballast=false; G.reelHold=false;
+  pointers.clear(); clearKeys(); steerEvents.length=0;
+}
+function endGuide(){ G.guide=null; clearKeys(); }
 
 /* ============================================================
    7. 机制 — 掌舵 / 划桨 / 压舱 / 瞭望
    ============================================================ */
 function tapLane(x, side){
-  if (G.state!=='playing') return;
+  if (G.state!=='playing' || G.guide || G.userPaused) return;
   const seg=G.seg;
-  // 瞭望（S4+）：左右判定
-  if (seg>=3){
-    const s = side==='C' ? (x<187?'L':'R') : side;
-    G.lookSide = s;
-    G.lookT = 0.6;
-    let hit=null;
-    for (const L of lights) if (L.alive && !L.lit && L.side===s){ hit=L; break; }
-    if (hit){
-      hit.lit=true; hit.life=Math.min(hit.life,0.25); G.lookHits++;
-      sfx('look');
-      burst(hit.x,hit.y,6,C.moon,90,0.5,60);
-    } else {
-      G.lookMiss++;
-      sfx('lookHit');
-    }
+  // 瞭望（S4+）：左右判定；Space/中心点不猜边
+  if (seg>=3 && side!=='C'){
+    lookout(side==='L'?'L':'R');
   }
   // 划桨（S2+）：判定窗
   if (seg>=1){
@@ -468,22 +557,37 @@ function tapLane(x, side){
     const frac = G.beatPhase % 1;
     const err = Math.min(frac,1-frac)*period;
     let winP=TUNE.paddle.perfect, winG=TUNE.paddle.good, gain=0, grade='';
-    // 信任改手感：桨手信任 0 → 判定窗 −15%；瞭望同理受老舵手影响
-    if (G.trust[1]===0){ winP*=0.85; winG*=0.85; }
     // 淡水低 → 判定窗 ×0.85
     if (G.water<TUNE.res.low){ winP*=0.85; winG*=0.85; }
     if (err<=winP){ gain=TUNE.paddle.gainP; grade='perfect'; }
     else if (err<=winG){ gain=TUNE.paddle.gainG; grade='good'; }
     else { gain=-TUNE.paddle.penalty; grade='miss'; }
-    if (G.trust[1]===3) gain*=1.15;
     // 桨只能把船推到巡航上限 12；18 是加速踏板的空间，避免完美连桨绕过踏板决策
     const cap = G.speed > TUNE.speed.cruise ? TUNE.speed.max : TUNE.speed.cruise;
     G.speed = clamp(G.speed+gain, TUNE.speed.min, cap);
-    G.water -= TUNE.res.waterPaddle * (G.trust[2]===3?0.8:(G.trust[2]===0?1.2:1));
+    G.water -= TUNE.res.waterPaddle;
     G.beatPulse=1;
     if (grade==='perfect') sfx('perfect'); else if (grade==='good') sfx('good');
     burst(G.ship.x, 545, 8, '#9FD8F0', 120, 0.6, 200);
     G.paddleFx = 1;
+  }
+}
+
+/* 瞭望：点亮正确一侧；点亮后在前方放出货箱（原"点亮→长按"升级为"点亮→收绳"） */
+function lookout(side){
+  if (G.state!=='playing' || G.seg<3 || G.guide || G.userPaused) return;
+  const s = side==='L'?'L':'R';
+  G.lookSide=s; G.lookT=0.6;
+  let hit=null;
+  for (const L of lights) if (L.alive && !L.lit && L.side===s){ hit=L; break; }
+  if (hit){
+    hit.lit=true; G.lookHits++; sfx('look');
+    const p=lightScreen(hit);
+    if (p) burst(p.x,p.y,6,C.moon,90,0.5,60);
+    if (G.cargo<TUNE.res.cargo)
+      spawnCrateAt(G.dist+16, s==='L'?-rnd(1.8,2.8):rnd(1.8,2.8), true);
+  } else {
+    G.lookMiss++; sfx('lookHit');
   }
 }
 
@@ -545,24 +649,6 @@ function stepMech(dt){
   // 风暴闪电（随机，衰减）
   if (storm && srand()<dt*0.25) G.lightning=1;
   G.lightning=Math.max(0,G.lightning-dt*5);
-  // 桨手抢拍（信任 0，每 20 拍）
-  if (G.trust[1]===0 && seg>=1){
-    const beat=Math.floor(G.time/(60/bpm()));
-    if (beat>0 && beat%20===0 && G.lastSteal!==beat){
-      G.lastSteal=beat; G.speed=clamp(G.speed-0.6,TUNE.speed.min,TUNE.speed.max);
-      burst(G.ship.x-14,545,5,C.danger,80,0.5,200);
-    }
-  }
-  // 长按 0.4s 拖走光点 → +1 货物
-  if (G.holdPulse>=TUNE.lookout.holdT && seg>=3){
-    for (const L of lights) if (L.alive && L.lit && !L.salvaged){
-      L.salvaged=true; G.cargo=Math.min(TUNE.res.cargo,G.cargo+1);
-      const p = lightScreen(L);
-      if (p) burst(p.x,p.y,8,C.lamp,100,0.7,100);
-      sfx('port'); break;
-    }
-  }
-  G.holdPulse=0;
 }
 
 function stepWorld(dt){
@@ -583,6 +669,9 @@ function stepWorld(dt){
     }
     G.seg=ns;
     if (ns===3) { G.windSide='L'; G.windT=0; }
+    // 1100m 与港口同时发生：等离港后再播 S3 引导
+    if (G.state==='port') G.pendingGuide=ns;
+    else startGuide(ns);
   }
   G.segBlend=Math.min(1,G.segBlend+dt/3);
   // 天色 / 波高
@@ -592,6 +681,7 @@ function stepWorld(dt){
   // 距离推进海况生成
   stepReefs(dt,seg,storm);
   stepLights(dt,seg,storm);
+  stepCrates(dt,seg);
   // 淡水低心跳
   if (G.water<TUNE.res.low){
     G.lowBeat+=dt;
@@ -627,7 +717,7 @@ function stepReefs(dt,seg,storm){
       X=clamp(G.lastReefX+(X>G.lastReefX?1:-1)*TUNE.reef.minGap,-TUNE.reef.maxX-0.4,TUNE.reef.maxX+0.4);
     }
     G.lastReefX=X;
-    const first = G.hint>0 && !G.hintDone && !G.firstReefDone;
+    const first = !G.firstReefDone;
     if (first) G.firstReefDone=true;
     spawn(reefs,{ s, X, hw, hgt:lerp(TUNE.reef.hgt[0],TUNE.reef.hgt[1],reefHash(s,4)),
       yaw:reefHash(s,5)*TAU, mesh:(s*13|0)%3, decor:false, passed:false, first });
@@ -665,7 +755,7 @@ function stepLights(dt,seg,storm){
       G.lightTimer=rnd(TUNE.lookout.gap[0],TUNE.lookout.gap[1])*(storm?TUNE.storm.lookMul:1);
       const side=G.windSide;
       const X=side==='L'?-rnd(0.8,3.0):rnd(0.8,3.0);
-      spawn(lights,{ s:G.dist+lead, X, side, lit:false, salvaged:false, phase:rnd(0,TAU), passed:false });
+      spawn(lights,{ s:G.dist+lead, X, side, lit:false, phase:rnd(0,TAU), passed:false });
     }
   }
   for (const L of lights) if (L.alive){
@@ -678,6 +768,120 @@ function stepLights(dt,seg,storm){
   }
 }
 
+/* ============================================================
+   7B. 货物 — 漂浮货箱 + 张力收绳（S1–S3 自然生成，S4 由光点点亮放出）
+   ============================================================ */
+function nearPortOrSeg(s){
+  if (Math.abs(s-1100)<45) return true;
+  for (const b of [300,1900,2600]) if (Math.abs(s-b)<28) return true;
+  return false;
+}
+function spawnCrateAt(s,X,lamp){
+  return spawn(crates,{ s, X, lamp:!!lamp, phase:rnd(0,TAU), hooked:false,
+    needle:0.5, bandH:0.4, bandPos:0.5, bandPh:rnd(0,TAU), hold:0 });
+}
+function crateScreen(C){
+  const D=SHIP_D+(C.s-G.dist);
+  if (D<0.5 || D>170) return null;
+  if (!GL_OK) return { x:187+(C.X/HALF_W)*187, y:fallbackY(D), D };
+  const p=waterToScreen(C.X, CAM.back-D);
+  if (!p) return null;
+  p.D=D; return p;
+}
+function tryHookKey(){
+  if (G.state!=='playing' || G.guide || G.userPaused || G.reelCrate) return;
+  const shipX=pxToX(G.ship.x);
+  let best=null, bd=1e9;
+  for (const C of crates) if (C.alive && !C.hooked){
+    const D=SHIP_D+(C.s-G.dist);
+    if (D<2 || D>TUNE.crate.hookD) continue;
+    if (Math.abs(C.X-shipX)>2.6) continue;
+    if (D<bd){ bd=D; best=C; }
+  }
+  if (best) hookCrate(best);
+}
+function tryHook(x,y,rec){
+  if (G.state!=='playing' || G.guide || G.userPaused || G.reelCrate) return false;
+  const shipX=pxToX(G.ship.x);
+  let best=null, bd=1e9;
+  for (const C of crates) if (C.alive && !C.hooked){
+    const D=SHIP_D+(C.s-G.dist);
+    if (D<2 || D>TUNE.crate.hookD) continue;
+    if (Math.abs(C.X-shipX)>2.6) continue;
+    const p=crateScreen(C); if (!p) continue;
+    const dd=Math.hypot(p.x-x,p.y-y);
+    if (dd<30 && dd<bd){ bd=dd; best=C; }
+  }
+  if (!best) return false;
+  hookCrate(best);
+  if (rec) rec.state='REEL';
+  return true;
+}
+function hookCrate(C){
+  const t=clamp(G.dist/2600,0,1);
+  C.hooked=true; C.needle=0.5; C.hold=0;
+  C.bandH=lerp(TUNE.crate.band[0],TUNE.crate.band[1],t);
+  C.bandPos=0.5; C.bandPh=rnd(0,TAU);
+  G.reelCrate=C;
+  sfx('look');
+}
+function failCrate(C, reason){
+  C.alive=false; C.hooked=false;
+  if (G.reelCrate===C) G.reelCrate=null;
+  if (reason) pushToast(reason, '#9FB4C8');
+}
+function pickCargo(C){
+  C.alive=false; C.hooked=false;
+  if (G.reelCrate===C) G.reelCrate=null;
+  G.cargo=Math.min(TUNE.res.cargo, G.cargo+1);
+  G.water=Math.min(G.water, waterMax());
+  G.cargoFx=1;
+  pushToast('+1 货', '#E8C56A');
+  const p=crateScreen(C);
+  if (p) burst(p.x,p.y,10,'#E8C56A',110,0.7,180);
+  sfx('port');
+}
+function stepCrates(dt,seg){
+  // S1–S3 自然生成；S4 靠瞭望点亮，S5 不再补货
+  if (seg<=2 && G.cargo<TUNE.res.cargo){
+    let guard=0;
+    while (G.crateS < G.dist + TUNE.crate.lead && guard++<8){
+      let s=G.crateS;
+      G.crateS += rnd(TUNE.crate.gap[0],TUNE.crate.gap[1]);
+      if (nearPortOrSeg(s)) continue;
+      for (const R of reefs) if (R.alive && !R.decor && Math.abs(R.s-s)<16){ s+=18; break; }
+      for (const L of lights) if (L.alive && Math.abs(L.s-s)<12){ s+=12; break; }
+      const first = !G.firstCrateDone;
+      let X;
+      if (first){ X=1.8; G.firstCrateDone=true; }
+      else {
+        const side = (Math.floor(s/53)%2===0)?-1:1;
+        X = side*lerp(1.2,2.9,reefHash(s,21));
+      }
+      spawnCrateAt(s,X,false);
+    }
+  }
+  const shipX=pxToX(G.ship.x);
+  for (const C of crates) if (C.alive){
+    const D=SHIP_D+(C.s-G.dist);
+    if (D < 0.6){ C.alive=false; if (G.reelCrate===C) G.reelCrate=null; continue; }
+    if (!C.hooked) continue;
+    // 已挂钩：缆绳把货箱系在船头侧；船横移太多会扯断
+    C.s = G.dist + 1.6;
+    if (Math.abs(C.X-shipX)>2.4){ failCrate(C,'绳断'); continue; }
+    const t=clamp(G.dist/2600,0,1);
+    C.bandPos = 0.5 + 0.20*Math.sin(G.time*0.9 + C.bandPh);
+    const inside = Math.abs(C.needle-C.bandPos) < C.bandH/2;
+    const nSpeed = lerp(TUNE.crate.needle[0],TUNE.crate.needle[1],t);
+    if (G.reelHold) C.needle = Math.min(1, C.needle + nSpeed*dt);
+    else           C.needle = Math.max(0, C.needle - nSpeed*1.25*dt);
+    if (C.needle<=0.001 || C.needle>=0.999){ failCrate(C,'绳断'); continue; }
+    if (inside) C.hold += dt; else C.hold = Math.max(0, C.hold - dt*0.6);
+    const target=lerp(TUNE.crate.hold[0],TUNE.crate.hold[1],t);
+    if (C.hold>=target) pickCargo(C);
+  }
+}
+
 function stepFx(dt){
   for (const p of parts) if (p.alive){
     p.life-=dt;
@@ -687,13 +891,30 @@ function stepFx(dt){
   G.flash=Math.max(0,G.flash-dt*4);
   G.shake=Math.max(0,G.shake-dt*30);
   G.beatPulse=Math.max(0,G.beatPulse-dt*3);
-  G.hint=Math.max(0,G.hint-dt);
   G.paddleFx=Math.max(0,(G.paddleFx||0)-dt*3);
+  G.shieldFx=Math.max(0,G.shieldFx-dt*3);
+  G.heartFx=Math.max(0,G.heartFx-dt*3);
+  G.cargoFx=Math.max(0,G.cargoFx-dt*3);
+  for (const t of G.toasts) t.t+=dt;
+  for (let i=G.toasts.length-1;i>=0;i--) if (G.toasts[i].t>=G.toasts[i].life) G.toasts.splice(i,1);
+}
+
+function pushToast(text,color){
+  G.toasts.push({ text, color, t:0, life:1.5 });
+  if (G.toasts.length>3) G.toasts.shift();
 }
 
 function damage(reason){
   if (G.state!=='playing') return;
-  G.hull-=1; G.flash=1; G.shake=6;
+  // 护盾先承伤：盾碎之前不掉红心
+  if (G.shield>0){
+    G.shield-=1; G.shieldFx=1; G.shake=4;
+    pushToast(reason+' -1盾', '#6FB7E8');
+    sfx('hit');
+    return;
+  }
+  G.hull-=1; G.flash=1; G.shake=6; G.heartFx=1;
+  pushToast(reason+' -1♥', C.danger);
   burst(G.ship.x,520,12,C.danger,140,0.9,200); sfx('hit');
   if (G.hull<=0){
     G.state='result'; G.result=`沉没于 ${Math.round(G.dist)} m`;
@@ -702,26 +923,59 @@ function damage(reason){
 }
 
 /* ============================================================
-   8. 港口 — 1100 m，3 选 1
+   8. 港口 — 1100 m，补给 / 修船 / 护盾 / 离开
    ============================================================ */
+const PORT_OPTS = [
+  { label:'补给', costCargo:2, gainWater:40 },
+  { label:'修船', costCargo:3, gainHull:2 },
+  { label:'护盾', costWater:20, gainShield:1 }
+];
+function portOptEnabled(i){
+  const o=PORT_OPTS[i];
+  if ((o.costCargo||0)>G.cargo) return false;
+  if ((o.costWater||0)>G.water) return false;
+  if (o.gainShield && G.shield>=TUNE.shield.max) return false;
+  if (o.gainHull && G.hull>=TUNE.res.hull) return false;
+  if (o.gainWater && G.water>=waterMax()-0.5) return false;
+  return true;
+}
 function openPort(){
   G.state='port'; G.portIdx=-1; G.portT=0; sfx('port');
+  G.throttle=false; G.ballast=false; G.reelHold=false;
+  pointers.clear();
 }
-function portTap(x){
+function choosePort(i){
+  if (G.state!=='port' || G.portIdx>=0 || !portOptEnabled(i)) return;
+  const o=PORT_OPTS[i];
+  G.cargo=Math.max(0,G.cargo-(o.costCargo||0));
+  G.water=Math.max(0,G.water-(o.costWater||0));
+  G.water=Math.min(waterMax(),G.water+(o.gainWater||0));
+  G.hull=Math.min(TUNE.res.hull,G.hull+(o.gainHull||0));
+  G.shield=Math.min(TUNE.shield.max,G.shield+(o.gainShield||0));
+  G.portIdx=i; G.portT=2.0;
+  pushToast(o.label+' ✓','#E8C56A');
+  sfx('port'); writeSave();
+}
+function closePort(){
+  G.state='playing'; G.portIdx=-1; G.portT=0;
+  if (G.pendingGuide>=0){ const g=G.pendingGuide; G.pendingGuide=-1; startGuide(g); }
+}
+function leavePort(){ if (G.state==='port' && G.portIdx<0) closePort(); }
+function portTap(x,y){
+  if (G.portIdx>=0) return;
+  if (x>137&&x<237&&y>436&&y<474){ leavePort(); return; }
+  if (y<270||y>400) return;
   const slots=[125,187,250];
   let idx=-1, best=1e9;
-  slots.forEach((s,i)=>{ if (Math.abs(x-s)<best){ best=Math.abs(x-s); idx=i; } });
-  if (Math.abs(x-slots[idx])>45) return;
-  G.portIdx=idx;
-  if (idx===0){ G.cargo=Math.max(0,G.cargo-2); G.water=Math.min(waterMax(),G.water+TUNE.port.refill); }
-  else if (idx===1){ G.cargo=Math.max(0,G.cargo-3); G.hull=Math.min(5,G.hull+TUNE.port.repair); }
-  else { G.water=Math.max(0,G.water-TUNE.port.soothe); G.trust=G.trust.map(v=>Math.min(TUNE.trust.max,v+1)); }
-  writeSave(); G.portT=2; sfx('port');
+  slots.forEach((s,i)=>{ const d=Math.abs(x-s); if (d<best){ best=d; idx=i; } });
+  if (best>30) return;
+  if (!portOptEnabled(idx)){ sfx('lookHit'); return; }
+  choosePort(idx);
 }
 function stepPort(dt){
   if (G.portIdx<0) return;
   G.portT-=dt;
-  if (G.portT<=0){ G.state='playing'; G.portIdx=-1; }
+  if (G.portT<=0) closePort();
 }
 
 /* ============================================================
@@ -773,57 +1027,192 @@ function drawShip(x,y){
   ctx.restore();
 }
 
-function drawThrottle(){
-  const {x,y,r} = THROTTLE;
-  const on = G.throttle && G.water>0;
-  const k = clamp((G.speed-TUNE.speed.min)/(TUNE.speed.max-TUNE.speed.min),0,1);
-  ctx.fillStyle = rgba('#050A14', on?0.58:0.38);
-  ctx.beginPath(); ctx.arc(x,y,r+7,0,TAU); ctx.fill();
-  ctx.strokeStyle = rgba(C.moon, on?0.52:0.20); ctx.lineWidth=1.4;
-  ctx.beginPath(); ctx.arc(x,y,r+7,0,TAU); ctx.stroke();
-  // 速度弧：占满一圈即到 18 m/s 上限
-  ctx.strokeStyle = rgba(on?C.lamp:C.moon, 0.30+0.50*k);
-  ctx.lineWidth = 2.4;
-  if (k>0.01){ ctx.beginPath(); ctx.arc(x,y,r+2,-Math.PI/2,-Math.PI/2+TAU*k); ctx.stroke(); }
-  // 上箭头
-  ctx.fillStyle = rgba(on?C.lamp:C.moon, on?0.95:0.60);
+/* ---------- HUD 基础图形 ---------- */
+function roundRect(x,y,w,h,r){
   ctx.beginPath();
-  ctx.moveTo(x,y-9); ctx.lineTo(x+7,y+3); ctx.lineTo(x+2.6,y+3);
-  ctx.lineTo(x+2.6,y+9); ctx.lineTo(x-2.6,y+9); ctx.lineTo(x-2.6,y+3); ctx.lineTo(x-7,y+3);
-  ctx.closePath(); ctx.fill();
-  ctx.font='9px "PingFang SC", sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.fillStyle = rgba(C.moon, on?0.78:0.42);
-  ctx.fillText('加速', x, y+22);
-  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+}
+function heartPath(x,y,s){
+  ctx.beginPath();
+  ctx.moveTo(x,y+s*0.38);
+  ctx.bezierCurveTo(x-s*0.62,y-s*0.02,x-s*0.44,y-s*0.54,x,y-s*0.24);
+  ctx.bezierCurveTo(x+s*0.44,y-s*0.54,x+s*0.62,y-s*0.02,x,y+s*0.38);
+  ctx.closePath();
+}
+function shieldPath(x,y,s){
+  ctx.beginPath();
+  ctx.moveTo(x,y-s*0.58);
+  ctx.lineTo(x+s*0.46,y-s*0.32);
+  ctx.lineTo(x+s*0.38,y+s*0.16);
+  ctx.lineTo(x,y+s*0.58);
+  ctx.lineTo(x-s*0.38,y+s*0.16);
+  ctx.lineTo(x-s*0.46,y-s*0.32);
+  ctx.closePath();
+}
+function dropletPath(x,y,s){
+  ctx.beginPath();
+  ctx.moveTo(x,y-s*1.2);
+  ctx.bezierCurveTo(x+s*1.05,y-s*0.1,x+s*0.85,y+s*1.0,x,y+s*1.0);
+  ctx.bezierCurveTo(x-s*0.85,y+s*1.0,x-s*1.05,y-s*0.1,x,y-s*1.2);
+  ctx.closePath();
 }
 
+/* ---------- 右下控制：速度表盘 / 压舱 / 瞭望 ---------- */
+function drawSpeedDial(){
+  const {x,y,r}=THROTTLE;
+  const on=G.throttle && G.water>0;
+  const k=clamp(G.speed/TUNE.speed.max,0,1);
+  const a0=Math.PI*0.75, a1=Math.PI*2.25, span=a1-a0;
+  ctx.fillStyle=rgba('#050A14',on?0.62:0.42);
+  ctx.beginPath(); ctx.arc(x,y,r+8,0,TAU); ctx.fill();
+  ctx.strokeStyle=rgba(C.moon,on?0.45:0.18); ctx.lineWidth=1;
+  ctx.beginPath(); ctx.arc(x,y,r+8,0,TAU); ctx.stroke();
+  ctx.lineCap='round';
+  ctx.strokeStyle='rgba(200,216,232,0.16)'; ctx.lineWidth=4;
+  ctx.beginPath(); ctx.arc(x,y,r-2,a0,a1); ctx.stroke();
+  // 12–18 红区
+  ctx.strokeStyle='rgba(224,82,92,0.38)'; ctx.lineWidth=4;
+  ctx.beginPath(); ctx.arc(x,y,r-2,a0+(TUNE.speed.cruise/TUNE.speed.max)*span,a1); ctx.stroke();
+  ctx.strokeStyle=on?C.lamp:(G.speed>TUNE.speed.cruise?C.danger:C.moon); ctx.lineWidth=4;
+  if (k>0.005){ ctx.beginPath(); ctx.arc(x,y,r-2,a0,a0+k*span); ctx.stroke(); }
+  for (const v of [0,3,8,12,18]){
+    const a=a0+(v/TUNE.speed.max)*span, c=Math.cos(a), s=Math.sin(a);
+    ctx.strokeStyle=rgba(C.moon, v===12?0.6:0.3); ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(x+c*(r-9),y+s*(r-9)); ctx.lineTo(x+c*(r-13),y+s*(r-13)); ctx.stroke();
+  }
+  const ang=a0+k*span, cx=Math.cos(ang), sy=Math.sin(ang);
+  ctx.fillStyle=on?C.lamp:C.moon;
+  ctx.beginPath();
+  ctx.moveTo(x+cx*(r-6), y+sy*(r-6));
+  ctx.lineTo(x+cx*(r-15)-sy*4, y+sy*(r-15)+cx*4);
+  ctx.lineTo(x+cx*(r-15)+sy*4, y+sy*(r-15)-cx*4);
+  ctx.closePath(); ctx.fill();
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle=C.moon; ctx.font='600 15px ui-monospace, monospace';
+  ctx.fillText(G.speed.toFixed(1),x,y-2);
+  ctx.fillStyle=rgba(C.moon,0.55); ctx.font='8px ui-monospace, monospace';
+  ctx.fillText('m/s',x,y+11);
+  ctx.fillStyle=rgba(C.moon,on?0.82:0.45); ctx.font='9px "PingFang SC", sans-serif';
+  ctx.fillText('加速',x,y+25);
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic'; ctx.lineCap='butt';
+}
+function drawBallastBtn(){
+  const {x,y,r}=BALLAST_BTN;
+  const on=G.ballast;
+  ctx.fillStyle=rgba('#050A14',on?0.62:0.42);
+  ctx.beginPath(); ctx.arc(x,y,r,0,TAU); ctx.fill();
+  ctx.strokeStyle=rgba(on?C.lamp:C.moon,on?0.6:0.22); ctx.lineWidth=1.4;
+  ctx.beginPath(); ctx.arc(x,y,r,0,TAU); ctx.stroke();
+  ctx.strokeStyle=on?C.lamp:C.moon; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(x,y-8); ctx.lineTo(x,y+6); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x,y-10,3,0,TAU); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x-7,y+3); ctx.quadraticCurveTo(x,y+10,x+7,y+3); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x-5,y-3); ctx.lineTo(x+5,y-3); ctx.stroke();
+  ctx.font='8px "PingFang SC", sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle=rgba(on?C.lamp:C.moon,0.8); ctx.fillText('压舱',x,y+16);
+  ctx.fillStyle=rgba(C.moon,0.42); ctx.font='7px ui-monospace, monospace'; ctx.fillText('S',x,y+25);
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+}
+function drawLookBtn(){
+  const {x,y,w,h}=LOOK_BTN;
+  ctx.fillStyle=rgba('#050A14',0.52);
+  roundRect(x-w/2,y-h/2,w,h,10); ctx.fill();
+  ctx.strokeStyle=rgba(C.moon,0.28); ctx.lineWidth=1;
+  roundRect(x-w/2,y-h/2,w,h,10); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x,y-h/2+6); ctx.lineTo(x,y+h/2-6);
+  ctx.strokeStyle=rgba(C.moon,0.14); ctx.stroke();
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle=rgba(C.moon,0.85); ctx.font='10px "PingFang SC", sans-serif';
+  ctx.fillText('◀',x-30,y-3); ctx.fillText('瞭望',x,y-3); ctx.fillText('▶',x+30,y-3);
+  ctx.fillStyle=rgba(C.moon,0.4); ctx.font='7px ui-monospace, monospace';
+  ctx.fillText('Q',x-30,y+11); ctx.fillText('E',x+30,y+11);
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+}
+function drawControls(){
+  if (G.state!=='playing' || G.guide || G.userPaused) return;
+  drawSpeedDial();
+  if (ballastBtnOn()) drawBallastBtn();
+  if (lookBtnOn()) drawLookBtn();
+}
+
+/* ---------- HUD：红心 / 护盾 / 淡水 / 货物 / 阶段进度 ---------- */
 function drawHUD(){
+  const bg=ctx.createLinearGradient(0,0,0,92);
+  bg.addColorStop(0,'rgba(5,10,20,0.58)'); bg.addColorStop(0.7,'rgba(5,10,20,0.22)');
+  bg.addColorStop(1,'rgba(5,10,20,0)');
+  ctx.fillStyle=bg; ctx.fillRect(0,0,375,92);
+
+  // 5 颗红心
+  for (let i=0;i<TUNE.res.hull;i++){
+    const x=18+i*19, y=22;
+    heartPath(x,y,9);
+    if (i<G.hull){
+      const hg=ctx.createLinearGradient(0,y-9,0,y+9);
+      hg.addColorStop(0,'#F0606A'); hg.addColorStop(1,'#B62E3A');
+      ctx.fillStyle=hg; ctx.fill();
+      ctx.strokeStyle='rgba(255,220,224,0.35)'; ctx.lineWidth=1; ctx.stroke();
+    } else {
+      ctx.strokeStyle='rgba(255,255,255,0.26)'; ctx.lineWidth=1; ctx.stroke();
+    }
+  }
+  // 护盾（信任已删，这里是可见护盾）
+  for (let i=0;i<TUNE.shield.max;i++){
+    const x=116+i*16, y=22;
+    shieldPath(x,y,7.2);
+    if (i<G.shield){
+      ctx.fillStyle=G.shieldFx>0?'#CFEAFF':'#6FB7E8'; ctx.fill();
+      ctx.strokeStyle='rgba(210,236,255,0.6)'; ctx.lineWidth=1; ctx.stroke();
+    } else {
+      ctx.strokeStyle='rgba(160,200,230,0.26)'; ctx.lineWidth=1; ctx.stroke();
+    }
+  }
+  // 淡水
   const a=clamp(G.water/waterMax(),0,1);
-  // 淡水条 80×8 @ (16,16)
-  ctx.fillStyle=rgba('#FFFFFF',0.12); ctx.fillRect(16,16,80,8);
-  ctx.fillStyle = a<0.3 ? (Math.sin(G.time*8)>0?C.danger:'#8A2230') : '#4A9FE0';
-  ctx.fillRect(16,16,80*a,8);
-  // 船体 5 格 6×6 @ (16,34)
-  for (let i=0;i<5;i++){
-    const x=16+i*10;
-    if (i<G.hull){ ctx.fillStyle=C.moon; ctx.fillRect(x,34,6,6); }
-    else { ctx.strokeStyle=rgba('#FFFFFF',0.4); ctx.lineWidth=1; ctx.strokeRect(x+0.5,34.5,5,5); }
+  dropletPath(18,41,4.4);
+  ctx.fillStyle=a<0.3?(Math.sin(G.time*8)>0?C.danger:'#8A2230'):'#4A9FE0'; ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,0.12)'; ctx.fillRect(30,37,86,7);
+  ctx.fillStyle=a<0.3?C.danger:'#4A9FE0'; ctx.fillRect(30,37,86*a,7);
+  ctx.fillStyle=rgba(C.moon,0.85); ctx.font='9px ui-monospace, monospace';
+  ctx.textAlign='left'; ctx.textBaseline='middle';
+  ctx.fillText(`${Math.round(G.water)}`, 122, 41);
+
+  // 6 个木箱
+  for (let i=0;i<TUNE.res.cargo;i++){
+    const x=352-i*14, y=18, w=10, h=9;
+    if (i<G.cargo){
+      ctx.fillStyle=i===G.cargo-1&&G.cargoFx>0?'#F2CD7A':'#C89B52';
+      ctx.fillRect(x,y,w,h);
+      ctx.strokeStyle='rgba(60,38,18,0.8)'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(x,y+h*0.45); ctx.lineTo(x+w,y+h*0.45); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x+w*0.5,y); ctx.lineTo(x+w*0.5,y+h); ctx.stroke();
+    } else {
+      ctx.strokeStyle='rgba(210,180,130,0.30)'; ctx.lineWidth=1; ctx.strokeRect(x+0.5,y+0.5,w-1,h-1);
+    }
   }
-  // 货物 6 格（右上）
-  for (let i=0;i<6;i++){
-    const x=375-16-6-i*10;
-    if (i<G.cargo){ ctx.fillStyle=C.lamp; ctx.fillRect(x,16,6,6); }
-    else { ctx.strokeStyle=rgba('#FFFFFF',0.35); ctx.lineWidth=1; ctx.strokeRect(x+0.5,16.5,5,5); }
+
+  // 阶段进度 / 距灯塔
+  const x0=34, x1=341, y=62, len=x1-x0;
+  const toX = d => x0 + clamp(d/TUNE.dist.total,0,1)*len;
+  ctx.strokeStyle='rgba(200,216,232,0.20)'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(x0,y); ctx.lineTo(x1,y); ctx.stroke();
+  ctx.strokeStyle=rgba(C.lamp,0.55); ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(x0,y); ctx.lineTo(toX(G.dist),y); ctx.stroke();
+  for (const b of TUNE.dist.segs.slice(0,-1)){
+    const x=toX(b); ctx.strokeStyle='rgba(200,216,232,0.35)'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(x,y-3); ctx.lineTo(x,y+3); ctx.stroke();
   }
-  // 距离 + 海域名（右下）
-  ctx.fillStyle=rgba(C.moon,0.55);
-  ctx.font='10px ui-monospace, "SF Mono", monospace';
-  ctx.textAlign='right'; ctx.textBaseline='bottom';
-  ctx.fillText(`${G.speed.toFixed(1)} m/s`, 359, 646);
-  ctx.fillStyle=rgba(C.moon,0.9);
-  ctx.font='11px ui-monospace, "SF Mono", monospace';
-  ctx.fillText(`${Math.round(G.dist)}m · ${SEGS[G.seg].name}`, 359, 659);
-  ctx.textAlign='left';
+  const mx=toX(G.dist);
+  ctx.fillStyle=C.lamp;
+  ctx.beginPath(); ctx.moveTo(mx,y-5); ctx.lineTo(mx+4,y+2); ctx.lineTo(mx-4,y+2); ctx.closePath(); ctx.fill();
+  ctx.font='9px ui-monospace, monospace'; ctx.textBaseline='middle';
+  ctx.lineWidth=3; ctx.strokeStyle='rgba(5,10,20,0.65)'; ctx.textAlign='left';
+  const lbl=`S${G.seg+1} ${SEGS[G.seg].name}`;
+  ctx.strokeText(lbl,x0,y+13); ctx.fillStyle=rgba(C.moon,0.8); ctx.fillText(lbl,x0,y+13);
+  ctx.textAlign='right';
+  const lbl2=`距灯塔 ${Math.max(0,Math.round(TUNE.dist.total-G.dist))}m`;
+  ctx.strokeText(lbl2,x1,y+13); ctx.fillText(lbl2,x1,y+13);
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
 }
 
 function drawBeat(){
@@ -906,30 +1295,241 @@ function drawLights(){
     ctx.fillRect(p.x-p.r*0.85, p.y, p.r*1.7, p.r*4.5);
     ctx.fillStyle=col;
     ctx.beginPath(); ctx.arc(p.x,p.y,p.r*0.5*s,0,TAU); ctx.fill();
-    // 受风侧拖尾（信任 3 老舵手提前高亮）
-    const early = G.trust[0]===3 ? 10 : 0;
-    if (!L.lit && (L.s-G.dist) < 18+early){
+    // 受风侧拖尾：靠近时提示"点这一侧"
+    if (!L.lit && (L.s-G.dist) < 18){
       ctx.strokeStyle=rgba(col,0.4); ctx.lineWidth=1;
       ctx.beginPath(); ctx.moveTo(p.x+(G.windSide==='L'?-14:14),p.y); ctx.lineTo(p.x,p.y); ctx.stroke();
     }
   }
 }
 
-function drawHint(){
-  if (G.hint<=0 || G.hintDone) return;
-  const a=clamp(G.hint,0,1)*(0.78+0.22*Math.sin(G.time*5));
-  if (G.seg===0 || G.seg===3){
-    ctx.font='22px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
-    // 深色描边：夕阳/月光下的海面都是高频高亮，纯半透明字完全读不出来
-    ctx.lineWidth=4; ctx.strokeStyle=`rgba(5,10,20,${0.75*a})`;
-    ctx.strokeText('◀  ▶',187,300);
-    ctx.fillStyle=`rgba(232,242,252,${0.95*a})`;
-    ctx.fillText('◀  ▶',187,300);
-    ctx.textAlign='left'; ctx.textBaseline='alphabetic';
-  } else if (G.seg===2){
-    ctx.fillStyle=`rgba(200,216,232,${0.7*a})`;
-    ctx.fillRect(150,610,74,6);
+function drawShipIcon(x,y,s){
+  ctx.save(); ctx.translate(x,y); ctx.scale(s,s);
+  ctx.fillStyle=rgba(C.moon,0.9);
+  ctx.beginPath(); ctx.moveTo(0,-10); ctx.lineTo(7,8); ctx.lineTo(-7,8); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle=rgba(C.lamp,0.7); ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.moveTo(0,-10); ctx.lineTo(0,8); ctx.stroke();
+  ctx.restore();
+}
+function drawCargoIcon(x,y,s){
+  const w=12*s, h=10*s;
+  ctx.fillStyle='#C89B52'; ctx.fillRect(x-w/2,y-h/2,w,h);
+  ctx.strokeStyle='rgba(60,38,18,0.9)'; ctx.lineWidth=1;
+  ctx.strokeRect(x-w/2,y-h/2,w,h);
+  ctx.beginPath(); ctx.moveTo(x-w/2,y); ctx.lineTo(x+w/2,y); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x,y-h/2); ctx.lineTo(x,y+h/2); ctx.stroke();
+}
+
+/* ---------- 货物收绳：暖光 / 钩索 / 张力槽 ---------- */
+function drawCrateUI(){
+  const shipX=pxToX(G.ship.x);
+  for (const C of crates) if (C.alive){
+    const p=crateScreen(C); if (!p) continue;
+    const near = p.D<TUNE.crate.hookD && Math.abs(C.X-shipX)<2.6;
+    const g=ctx.createRadialGradient(p.x,p.y-4,0,p.x,p.y-4,16);
+    g.addColorStop(0,'rgba(255,206,120,0.35)');
+    g.addColorStop(1,'rgba(255,206,120,0)');
+    ctx.fillStyle=g; ctx.beginPath(); ctx.arc(p.x,p.y-4,16,0,TAU); ctx.fill();
+    ctx.fillStyle='#FFD27A'; ctx.beginPath(); ctx.arc(p.x,p.y-4,2.2,0,TAU); ctx.fill();
+    if (near && !C.hooked){
+      const ph=0.5+0.5*Math.sin(G.time*4);
+      ctx.strokeStyle=`rgba(255,220,150,${0.25+0.35*ph})`; ctx.lineWidth=1.5;
+      ctx.beginPath(); ctx.arc(p.x,p.y-4,14+3*ph,0,TAU); ctx.stroke();
+      ctx.font='9px "PingFang SC", sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.lineWidth=3; ctx.strokeStyle='rgba(5,10,20,0.7)';
+      ctx.strokeText('按住',p.x,p.y-38); ctx.fillStyle='rgba(255,230,180,0.9)'; ctx.fillText('按住',p.x,p.y-38);
+    }
+    if (C.hooked){
+      // 缆绳
+      ctx.strokeStyle='rgba(220,200,150,0.55)'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(G.ship.x,512);
+      ctx.quadraticCurveTo((G.ship.x+p.x)/2, (512+p.y)/2+10, p.x, p.y-2); ctx.stroke();
+      // 张力槽
+      const gx=clamp(p.x+26,20,352), gy=clamp(p.y-58,70,430), gh=56;
+      ctx.fillStyle='rgba(5,10,20,0.6)'; roundRect(gx-4,gy-4,10,gh+8,4); ctx.fill();
+      ctx.strokeStyle='rgba(200,216,232,0.28)'; ctx.lineWidth=1; roundRect(gx-4,gy-4,10,gh+8,4); ctx.stroke();
+      const bh=C.bandH*gh, by=gy+(1-(C.bandPos+C.bandH/2))*gh;
+      ctx.fillStyle='rgba(90,200,140,0.35)'; ctx.fillRect(gx-2,by,6,bh);
+      ctx.strokeStyle='rgba(120,230,170,0.55)'; ctx.lineWidth=1; ctx.strokeRect(gx-2,by,6,bh);
+      const ny=gy+(1-C.needle)*gh;
+      ctx.fillStyle='#FFE2A0';
+      ctx.beginPath(); ctx.moveTo(gx+8,ny); ctx.lineTo(gx+2,ny-3); ctx.lineTo(gx+2,ny+3); ctx.closePath(); ctx.fill();
+      // 进度环
+      const t=clamp(G.dist/2600,0,1), target=lerp(TUNE.crate.hold[0],TUNE.crate.hold[1],t);
+      const prog=clamp(C.hold/target,0,1);
+      ctx.strokeStyle='rgba(255,220,150,0.8)'; ctx.lineWidth=2.5;
+      ctx.beginPath(); ctx.arc(p.x,p.y-4,12,-Math.PI/2,-Math.PI/2+TAU*prog); ctx.stroke();
+      ctx.font='8px "PingFang SC", sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillStyle='rgba(255,230,180,0.85)'; ctx.fillText('收绳',gx+1,gy-12);
+    }
   }
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+}
+
+/* ---------- 伤害 / 拾取飘字 ---------- */
+function drawToasts(){
+  let i=0;
+  for (const t of G.toasts){
+    const a=clamp(t.life-t.t,0,1);
+    const y=470 - i*20 - t.t*18;
+    const x=clamp(G.ship.x,70,305);
+    ctx.font='600 14px "PingFang SC", sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.lineWidth=3; ctx.strokeStyle=`rgba(5,10,20,${0.75*a})`;
+    ctx.strokeText(t.text,x,y);
+    ctx.fillStyle=rgba(t.color,a); ctx.fillText(t.text,x,y);
+    i++;
+  }
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+}
+
+/* ---------- 阶段引导：只有图形 + 2–4 字关键词，没有句子 ---------- */
+const GUIDES=[
+  { anim:'steer',   kw:'航向', keys:'A D ← →' },
+  { anim:'paddle',  kw:'划桨', keys:'点 / 空格' },
+  { anim:'ballast', kw:'压舱', keys:'按住 / S ↓' },
+  { anim:'look',    kw:'瞭望', keys:'Q E' },
+  { anim:'all',     kw:'叠加', keys:'全部' }
+];
+function drawGuideAnim(kind,cx,cy,t){
+  ctx.save();
+  if (kind==='steer'){
+    ctx.strokeStyle='rgba(200,216,232,0.18)'; ctx.setLineDash([3,5]);
+    ctx.beginPath(); ctx.moveTo(cx-80,cy); ctx.lineTo(cx+80,cy); ctx.stroke(); ctx.setLineDash([]);
+    const x=cx+Math.sin(t*2.2)*62;
+    drawShipIcon(x,cy,1);
+    for (const s of [-1,1]){
+      ctx.strokeStyle=rgba(C.moon,0.45+0.2*Math.sin(t*4)); ctx.lineWidth=2;
+      ctx.beginPath(); ctx.moveTo(cx+s*96,cy-8); ctx.lineTo(cx+s*88,cy); ctx.lineTo(cx+s*96,cy+8); ctx.stroke();
+    }
+    ctx.fillStyle=rgba(C.lamp,0.9); ctx.beginPath(); ctx.arc(x,cy+30,5,0,TAU); ctx.fill();
+  } else if (kind==='paddle'){
+    const ph=(t*1.25)%1, d=1-ph;
+    ctx.strokeStyle=rgba(C.moon,0.4); ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(cx-(28+d*70),cy); ctx.lineTo(cx-8,cy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx+(28+d*70),cy); ctx.lineTo(cx+8,cy); ctx.stroke();
+    ctx.fillStyle=rgba(C.moon,0.7); ctx.beginPath(); ctx.arc(cx,cy,3,0,TAU); ctx.fill();
+    if (ph<0.25){ ctx.strokeStyle=rgba(C.lamp,0.7*(1-ph/0.25)); ctx.lineWidth=2; ctx.beginPath(); ctx.arc(cx,cy,6+ph*80,0,TAU); ctx.stroke(); }
+    ctx.fillStyle=rgba(C.lamp,0.9); ctx.beginPath(); ctx.arc(cx,cy+34,5,0,TAU); ctx.fill();
+  } else if (kind==='ballast'){
+    ctx.strokeStyle='rgba(143,180,216,0.5)'; ctx.lineWidth=1.5;
+    ctx.beginPath();
+    for (let x=-80;x<=80;x+=6){ const y=cy+22+Math.sin(x*0.05+t*3)*7; if (x===-80) ctx.moveTo(cx+x,y); else ctx.lineTo(cx+x,y); }
+    ctx.stroke();
+    ctx.save(); ctx.translate(cx,cy+6); ctx.rotate(Math.sin(t*3)*0.12);
+    drawShipIcon(0,0,1.1); ctx.restore();
+    const p=(t*0.8)%1;
+    ctx.strokeStyle=rgba(C.lamp,0.55); ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(cx+58,cy-26,14,-Math.PI/2,-Math.PI/2+TAU*p); ctx.stroke();
+    ctx.fillStyle=rgba(C.lamp,0.9); ctx.beginPath(); ctx.arc(cx+58,cy-26,4,0,TAU); ctx.fill();
+  } else if (kind==='look'){
+    const side=Math.floor(t/1.4)%2===0? -1:1;
+    for (const s of [-1,1]){
+      const a=s===side?1:0.3;
+      ctx.fillStyle=rgba(s===side?C.lamp:C.moon,0.35*a);
+      ctx.beginPath(); ctx.arc(cx+s*72,cy-10,14,0,TAU); ctx.fill();
+      ctx.fillStyle=rgba(s===side?C.lamp:C.moon,0.9*a);
+      ctx.beginPath(); ctx.arc(cx+s*72,cy-10,3.2,0,TAU); ctx.fill();
+    }
+    ctx.fillStyle='rgba(232,197,106,0.12)';
+    ctx.beginPath(); ctx.moveTo(cx,cy+28); ctx.lineTo(cx+side*80,cy-34); ctx.lineTo(cx+side*96,cy-10); ctx.closePath(); ctx.fill();
+    drawShipIcon(cx,cy+28,0.9);
+    const ph=(t*1.4)%1;
+    ctx.strokeStyle=`rgba(255,230,180,${0.7*(1-ph)})`; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.arc(cx+side*72,cy-10,6+ph*16,0,TAU); ctx.stroke();
+  } else {
+    ['航向','划桨','压舱','瞭望'].forEach((label,idx)=>{
+      const x=cx+(idx%2?1:-1)*52, y=cy+(idx>1?1:-1)*32;
+      const pulse=0.5+0.5*Math.sin(t*3-idx*0.7);
+      ctx.strokeStyle=rgba(C.moon,0.3+0.3*pulse); ctx.lineWidth=1;
+      ctx.beginPath(); ctx.arc(x,y,18,0,TAU); ctx.stroke();
+      ctx.fillStyle=rgba(C.moon,0.78); ctx.font='10px "PingFang SC", sans-serif';
+      ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(label,x,y);
+    });
+  }
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic'; ctx.restore();
+}
+function drawGuide(){
+  if (!G.guide) return;
+  const g=G.guide, d=GUIDES[g.seg], t=g.t;
+  ctx.fillStyle='rgba(5,10,20,0.46)'; ctx.fillRect(0,0,375,667);
+  ctx.fillStyle='rgba(7,14,24,0.94)'; roundRect(37,148,301,330,14); ctx.fill();
+  ctx.strokeStyle='rgba(200,216,232,0.22)'; ctx.lineWidth=1; roundRect(37,148,301,330,14); ctx.stroke();
+  ctx.textAlign='left'; ctx.textBaseline='middle';
+  ctx.fillStyle=C.moon; ctx.font='600 14px "PingFang SC", sans-serif';
+  ctx.fillText(`S${g.seg+1} ${SEGS[g.seg].name}`, 56, 172);
+  const from=g.seg?TUNE.dist.segs[g.seg-1]:0, to=TUNE.dist.segs[g.seg];
+  ctx.textAlign='right'; ctx.fillStyle=rgba(C.moon,0.55); ctx.font='9px ui-monospace, monospace';
+  ctx.fillText(`${from}–${to}m`, 319, 172);
+  drawGuideAnim(d.anim, 187, 252, t);
+  ctx.textAlign='center'; ctx.fillStyle=C.moon; ctx.font='600 26px "PingFang SC", sans-serif';
+  ctx.fillText(d.kw, 187, 360);
+  ctx.fillStyle=rgba(C.moon,0.62); ctx.font='11px ui-monospace, monospace';
+  ctx.fillText(d.keys, 187, 390);
+  const p=clamp(t/g.dur,0,1);
+  ctx.fillStyle='rgba(200,216,232,0.15)'; ctx.fillRect(70,438,235,2);
+  ctx.fillStyle=rgba(C.lamp,0.7); ctx.fillRect(70,438,235*p,2);
+  ctx.textAlign='right'; ctx.fillStyle=rgba(C.moon,0.45); ctx.font='9px "PingFang SC", sans-serif';
+  ctx.fillText('跳过',319,458);
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+}
+
+/* ---------- 暂停 / 操作说明 ---------- */
+function drawPause(){
+  ctx.fillStyle='rgba(5,10,20,0.74)'; ctx.fillRect(0,0,375,667);
+  if (G.helpOpen){ drawHelp(); return; }
+  ctx.fillStyle='rgba(7,14,24,0.94)'; roundRect(37,150,301,330,14); ctx.fill();
+  ctx.strokeStyle='rgba(200,216,232,0.22)'; ctx.lineWidth=1; roundRect(37,150,301,330,14); ctx.stroke();
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle=C.moon; ctx.font='600 22px "PingFang SC", sans-serif';
+  ctx.fillText('已暂停',187,200);
+  for (const [label,y] of [['继续',308],['重开',358],['说明',408]]){
+    ctx.fillStyle='rgba(200,216,232,0.08)'; roundRect(127,y-22,120,44,8); ctx.fill();
+    ctx.strokeStyle='rgba(200,216,232,0.25)'; ctx.lineWidth=1; roundRect(127,y-22,120,44,8); ctx.stroke();
+    ctx.fillStyle=rgba(C.moon,0.9); ctx.font='14px "PingFang SC", sans-serif';
+    ctx.fillText(label,187,y);
+  }
+  ctx.fillStyle=rgba(C.moon,0.4); ctx.font='9px ui-monospace, monospace';
+  ctx.fillText('Esc',187,452);
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+}
+function drawHelp(){
+  ctx.fillStyle='rgba(7,14,24,0.96)'; roundRect(37,110,301,460,14); ctx.fill();
+  ctx.strokeStyle='rgba(200,216,232,0.22)'; ctx.lineWidth=1; roundRect(37,110,301,460,14); ctx.stroke();
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle=C.moon; ctx.font='600 16px "PingFang SC", sans-serif';
+  ctx.fillText('操作',187,140);
+  const rows=[['航向','A D ← →'],['加速','W ↑ Shift'],['划桨','点 / 空格'],
+              ['压舱','按住 / S ↓'],['瞭望','Q E'],['收绳','按住货箱 / F'],['暂停','Esc']];
+  rows.forEach(([k,v],i)=>{
+    const y=176+i*32;
+    ctx.textAlign='right'; ctx.fillStyle=rgba(C.moon,0.55); ctx.font='10px "PingFang SC", sans-serif';
+    ctx.fillText(k,160,y);
+    ctx.textAlign='left'; ctx.fillStyle=rgba(C.moon,0.9); ctx.font='10px ui-monospace, monospace';
+    ctx.fillText(v,182,y);
+  });
+  // 核心循环：航行 → 躲礁 → 到港 → 灯塔
+  const loop=[['航行',86],['躲礁',150],['到港',214],['灯塔',278]];
+  ctx.strokeStyle=rgba(C.moon,0.22); ctx.lineWidth=1;
+  for (let i=0;i<3;i++){
+    const x=loop[i][1]+26;
+    ctx.beginPath(); ctx.moveTo(x,414); ctx.lineTo(x+14,414); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x+10,410); ctx.lineTo(x+14,414); ctx.lineTo(x+10,418); ctx.stroke();
+  }
+  loop.forEach(([label,x],i)=>{
+    ctx.strokeStyle=rgba(C.moon,0.38); ctx.lineWidth=1.2;
+    ctx.beginPath(); ctx.arc(x,414,13,0,TAU); ctx.stroke();
+    ctx.fillStyle=rgba(C.moon,0.75);
+    if (i===0){ ctx.beginPath(); ctx.moveTo(x,407); ctx.lineTo(x+5,418); ctx.lineTo(x-5,418); ctx.closePath(); ctx.fill(); }
+    if (i===1){ ctx.beginPath(); ctx.moveTo(x-7,421); ctx.lineTo(x-2,406); ctx.lineTo(x+3,413); ctx.lineTo(x+7,421); ctx.closePath(); ctx.fill(); }
+    if (i===2){ ctx.fillRect(x-6,409,12,9); ctx.strokeStyle=rgba('#3C2612',0.8); ctx.beginPath(); ctx.moveTo(x-6,413.5); ctx.lineTo(x+6,413.5); ctx.stroke(); }
+    if (i===3){ ctx.fillRect(x-3,406,6,15); ctx.beginPath(); ctx.moveTo(x-5,406); ctx.lineTo(x+5,406); ctx.lineTo(x+3,402); ctx.lineTo(x-3,402); ctx.closePath(); ctx.fill(); ctx.fillStyle=rgba(C.lamp,0.7); ctx.beginPath(); ctx.arc(x,404,2,0,TAU); ctx.fill(); }
+    ctx.fillStyle=rgba(C.moon,0.55); ctx.font='8px "PingFang SC", sans-serif';
+    ctx.fillText(label,x,438);
+  });
+  ctx.textAlign='center'; ctx.fillStyle='rgba(200,216,232,0.08)'; roundRect(127,520,120,40,8); ctx.fill();
+  ctx.strokeStyle='rgba(200,216,232,0.25)'; ctx.lineWidth=1; roundRect(127,520,120,40,8); ctx.stroke();
+  ctx.fillStyle=rgba(C.moon,0.9); ctx.font='13px "PingFang SC", sans-serif'; ctx.fillText('返回',187,540);
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
 }
 
 function drawVignette(){
@@ -955,28 +1555,53 @@ function drawTitle(){
   ctx.beginPath(); ctx.arc(187,372,10+22*ph,0,TAU); ctx.stroke();
   ctx.fillStyle=rgba(C.lamp,0.9);
   ctx.beginPath(); ctx.arc(187,372,5,0,TAU); ctx.fill();
+  // 键位提示：只列键位，不写句子
+  ctx.fillStyle=rgba(C.moon,0.32); ctx.font='9px ui-monospace, monospace';
+  ctx.fillText('A D ← →    W ↑ Shift    Esc',187,626);
   ctx.textAlign='left'; ctx.textBaseline='alphabetic';
 }
 
 function drawPort(){
-  ctx.fillStyle=rgba('#050A14',0.82); ctx.fillRect(0,0,375,667);
+  ctx.fillStyle=rgba('#050A14',0.86); ctx.fillRect(0,0,375,667);
   ctx.textAlign='center'; ctx.textBaseline='middle';
-  const labels=['补给','修船','安抚'];
+  ctx.fillStyle=C.moon; ctx.font='600 20px "Noto Serif SC", serif';
+  ctx.fillText('港口',187,120);
+  ctx.fillStyle=rgba(C.moon,0.5); ctx.font='9px ui-monospace, monospace';
+  ctx.fillText('1100m',187,142);
+  // 当前资源
+  const ry=176;
+  drawCargoIcon(96,ry,1);
+  ctx.textAlign='left'; ctx.fillStyle=rgba(C.moon,0.85); ctx.font='10px ui-monospace, monospace';
+  ctx.fillText(`${G.cargo}`,108,ry+1);
+  dropletPath(150,ry,4); ctx.fillStyle='#4A9FE0'; ctx.fill();
+  ctx.fillStyle=rgba(C.moon,0.85); ctx.fillText(`${Math.round(G.water)}`,160,ry+1);
+  shieldPath(210,ry,6); ctx.fillStyle='#6FB7E8'; ctx.fill();
+  ctx.fillStyle=rgba(C.moon,0.85); ctx.fillText(`${G.shield}`,220,ry+1);
+  // 三张卡：只写代价/收益，不写句子
   const slots=[125,187,250];
-  slots.forEach((x,i)=>{
-    const sel=G.portIdx===i;
-    ctx.fillStyle=sel?rgba(C.lamp,0.18):rgba(C.moon,0.06);
-    ctx.fillRect(x-30,280,60,110);
-    ctx.strokeStyle=sel?C.lamp:rgba(C.moon,0.4); ctx.lineWidth=1; ctx.strokeRect(x-30,280,60,110);
-    // 简笔图标
-    ctx.strokeStyle=sel?C.lamp:C.moon; ctx.lineWidth=2;
-    if (i===0){ ctx.beginPath(); ctx.moveTo(x,300); ctx.lineTo(x-9,315); ctx.lineTo(x+9,315); ctx.closePath(); ctx.stroke(); }
-    if (i===1){ ctx.beginPath(); ctx.moveTo(x-10,316); ctx.lineTo(x+10,296); ctx.moveTo(x-10,296); ctx.lineTo(x+10,316); ctx.stroke(); }
-    if (i===2){ ctx.fillStyle=sel?C.lamp:C.moon; ctx.font='22px serif'; ctx.fillText('♥',x,314); }
-    ctx.fillStyle=sel?C.lamp:C.moon;
-    ctx.font='13px "PingFang SC", sans-serif';
-    ctx.fillText(labels[i],x,364);
+  PORT_OPTS.forEach((o,i)=>{
+    const x=slots[i], sel=G.portIdx===i, en=portOptEnabled(i)||sel;
+    ctx.globalAlpha=en?1:0.30;
+    ctx.fillStyle=sel?rgba(C.lamp,0.16):rgba(C.moon,0.05);
+    roundRect(x-32,236,64,142,8); ctx.fill();
+    ctx.strokeStyle=sel?C.lamp:rgba(C.moon,0.32); ctx.lineWidth=1; roundRect(x-32,236,64,142,8); ctx.stroke();
+    if (i===0) drawCargoIcon(x,272,1.5);
+    if (i===1){ heartPath(x,272,12); ctx.fillStyle=C.danger; ctx.fill(); }
+    if (i===2){ shieldPath(x,272,11); ctx.fillStyle='#6FB7E8'; ctx.fill(); }
+    ctx.textAlign='center'; ctx.fillStyle=sel?C.lamp:rgba(C.moon,0.9); ctx.font='12px "PingFang SC", sans-serif';
+    ctx.fillText(o.label,x,318);
+    ctx.font='9px ui-monospace, monospace'; ctx.fillStyle=rgba(C.moon,0.65);
+    const cost=[]; if (o.costCargo) cost.push(`-${o.costCargo}货`); if (o.costWater) cost.push(`-${o.costWater}水`);
+    const gain=[]; if (o.gainWater) gain.push(`+${o.gainWater}水`); if (o.gainHull) gain.push(`+${o.gainHull}♥`); if (o.gainShield) gain.push('+1盾');
+    ctx.fillText(cost.join(' '),x,342);
+    ctx.fillStyle=rgba(C.lamp,0.8); ctx.fillText(gain.join(' '),x,356);
+    ctx.globalAlpha=1;
   });
+  // 空手离开：避免货不够时卡死
+  ctx.fillStyle=rgba(C.moon,0.06); roundRect(137,436,100,38,8); ctx.fill();
+  ctx.strokeStyle=rgba(C.moon,0.3); ctx.lineWidth=1; roundRect(137,436,100,38,8); ctx.stroke();
+  ctx.fillStyle=rgba(C.moon,0.8); ctx.font='12px "PingFang SC", sans-serif';
+  ctx.fillText('离开',187,455);
   ctx.textAlign='left'; ctx.textBaseline='alphabetic';
 }
 
@@ -1028,6 +1653,13 @@ function waterToScreen(X, z){
 /* 世界尺度锚点：船所在那一行的水面就是逻辑层 375×667 的对应平面。
    SHIP_D = 船在相机前方的水平距离（m），HALF_W = 该行水面的半宽（m）。
    礁石/光点都存世界坐标（米），投影与碰撞都用同一套换算。 */
+/* 当前选中的海山变体（?rock=1..6）；6 版在 ?gallery=1 里同屏对比 */
+const ROCK_PICK = (()=>{
+  const q = new URLSearchParams(location.search).get('rock');
+  const n = parseInt(q||'1',10);
+  return Math.min(6, Math.max(1, n||1));
+})();
+const GALLERY = new URLSearchParams(location.search).get('gallery')==='1';
 const SHIP_ROW = 522;
 const SHIP_PLANE = screenToWater(187, SHIP_ROW);
 const SHIP_D = SHIP_PLANE.D;
@@ -1257,16 +1889,16 @@ void main(){
 
 const VS_SOLID = `#version 300 es
 precision highp float;
-layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm;
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in vec3 aCol;
 uniform mat4 uProj,uView,uModel;
-out vec3 vW; out vec3 vN;
-void main(){ vec4 w=uModel*vec4(aPos,1.0); vW=w.xyz; vN=normalize(mat3(uModel)*aNrm);
+out vec3 vW; out vec3 vN; out vec3 vCol;
+void main(){ vec4 w=uModel*vec4(aPos,1.0); vW=w.xyz; vN=normalize(mat3(uModel)*aNrm); vCol=aCol;
   gl_Position=uProj*uView*w; }`;
 
 const FS_ROCK = `#version 300 es
 precision highp float;
-in vec3 vW; in vec3 vN;
-uniform vec3 uCamPos,uSunDir,uSunCol,uAmbSky,uAmbSea,uFogCol,uBase;
+in vec3 vW; in vec3 vN; in vec3 vCol;
+uniform vec3 uCamPos,uSunDir,uSunCol,uAmbSky,uAmbSea,uFogCol;
 uniform float uHaze,uFogFar,uLightning;
 out vec4 o;
 void main(){
@@ -1276,7 +1908,8 @@ void main(){
   float ndl=max(dot(N,uSunDir),0.0);
   float hemi=0.5+0.5*N.y;
   vec3 amb=mix(uAmbSea,uAmbSky,hemi);
-  vec3 col=uBase*(amb*0.85+uSunCol*ndl*1.15)+uBase*0.55;
+  vec3 base=vCol;
+  vec3 col=base*(amb*0.85+uSunCol*ndl*1.15)+base*0.55;
   col+=vec3(0.050,0.058,0.075)*hemi;         // 环境底色：逆光时也要读得出体块，不能塌成黑洞
   float rim=pow(1.0-max(dot(N,V),0.0),2.4);
   col+=uSunCol*rim*0.30;
@@ -1489,61 +2122,207 @@ function buildShip(){
   return quadMesh(Q);
 }
 
-/* 海山：一圈圈收窄的径向岩柱，底宽顶尖。高 0–1 归一化，靠非均匀缩放变成
-   4.2–6.8 m 的礁柱或 7–14 m 的远山。径向外形用低频谐波扰动（而不是逐点白噪声），
-   否则相邻顶点的高低差会把山体撕成一根根黑刺。 */
-function stackQuads(seed, mount, ox, oz, rad, hsc, Q){
-  const N=12;
-  const HS = mount ? [0,.14,.30,.50,.70,.86,1] : [0,.18,.38,.58,.76,.90,1];
-  const PS = mount ? [1,.98,.92,.82,.68,.44,.20]  : [1,.96,.88,.74,.55,.32,.13];
-  const lean = (h3([seed,4.2,8.8])-0.5)*(mount?0.18:0.25);
-  const ph1=h3([seed,1.3,2.7])*TAU, ph2=h3([seed,5.1,9.2])*TAU, ph3=h3([seed,7.7,3.3])*TAU;
-  const rf = (a,h) => 1 + (0.13*Math.sin(3*a+ph1) + 0.075*Math.sin(5*a+ph2) + 0.04*Math.sin(2*a+ph3))*(1-0.55*h);
-  const rings=[];
-  for (let i=0;i<HS.length;i++){
-    const h=HS[i], pr=PS[i];
-    const n = pr<=0.001 ? 1 : N;
-    const wob = 1 + (h3([seed,i*2.1,7.4])-0.5)*0.05;
+/* 海山：6 个变体，底宽顶尖、层理/沟槽/碎石裙，高 0–1 归一化。
+   颜色写进顶点色（VS_SOLID 的 aCol），由 FS_ROCK 直接当反照率；
+   这样层积岩带、湿岩与裂缝的深浅不靠贴图也能读出来。 */
+function rockShade(base,k){ return [base[0]*k, base[1]*k, base[2]*k]; }
+
+function pushStack(Q,o){
+  const seed=o.seed, ox=o.ox||0, oz=o.oz||0;
+  const prof=o.prof, rad=o.rad, hgt=o.hgt==null?1:o.hgt;
+  const N=o.seg||14, lean=o.lean==null?0.12:o.lean;
+  const lobes=o.lobes||[[3,0.10,0],[7,0.035,1]];
+  const base=o.base||[0.10,0.10,0.105];
+  const strata=!!o.strata;
+  const ph=lobes.map(l=>h3([seed,l[0],l[2]])*TAU);
+  const rings=[], rox=[], roz=[];
+  const wob=o.wob==null?0.13:o.wob, rotK=o.rot==null?0.45:o.rot;
+  for (let i=0;i<prof.length;i++){
+    const h=prof[i], pr=rad[i];
+    const n=pr<=0.001?1:N;
+    const oxi=ox+(h3([seed,i,5])-0.5)*wob;
+    const ozi=oz+(h3([seed,i,6])-0.5)*wob;
+    const rot=(h3([seed,i,7])-0.5)*rotK;
+    rox.push(oxi); roz.push(ozi);
     const pts=[];
     for (let j=0;j<n;j++){
-      const a=j/N*TAU;
-      const rr = pr*rf(a,h)*wob*rad;
-      const jy = (i>0 && i<HS.length-1) ? (h3([seed,i*3.3,1.1])-0.5)*0.02 : 0;
-      pts.push([ox+Math.cos(a)*rr + lean*h*h, h*hsc+jy*hsc, oz+Math.sin(a)*rr]);
+      const a=j/N*TAU+rot;
+      let rf=1;
+      for (let k=0;k<lobes.length;k++)
+        rf += lobes[k][1]*Math.sin(lobes[k][0]*a+ph[k])*(1-0.55*h);
+      const rr=pr*rf*(o.rScale||1);
+      const jy=(i>0&&i<prof.length-1)?(h3([seed,i*3.1,2.2])-0.5)*0.018:0;
+      pts.push([oxi+Math.cos(a)*rr+lean*h*h, (h+jy)*hgt, ozi+Math.sin(a)*rr]);
     }
     rings.push(pts);
   }
-  const col=[0.075,0.092,0.118];
   for (let i=0;i<rings.length-1;i++){
     const A=rings[i], B=rings[i+1];
+    const h=(prof[i]+prof[i+1])/2;
+    const band = strata ? ((Math.floor(h*9)%2)?1.22:0.70) : 1;
     if (B.length===1){
       for (let j=0;j<A.length;j++){
         const a0=A[j], a1=A[(j+1)%A.length];
-        Q.push({p:[a0,a1,B[0]], c:col, ref:[(a0[0]+a1[0])/2-ox,0.25,(a0[2]+a1[2])/2-oz]});
+        const face=band*(0.90+0.18*h3([seed,i,j*1.7]));
+        Q.push({p:[a0,a1,B[0]], c:rockShade(base,face),
+          ref:[(a0[0]+a1[0])/2-ox,0.25,(a0[2]+a1[2])/2-oz]});
       }
     } else {
       for (let j=0;j<A.length;j++){
         const k=(j+1)%A.length;
         const cx=(A[j][0]+A[k][0]+B[j][0]+B[k][0])/4;
         const cz=(A[j][2]+A[k][2]+B[j][2]+B[k][2])/4;
-        Q.push({p:[A[j],A[k],B[k],B[j]], c:col, ref:[cx-ox,0.2,cz-oz]});
+        const face=band*(0.90+0.18*h3([seed,i*2.7,j*1.3]));
+        Q.push({p:[A[j],A[k],B[k],B[j]], c:rockShade(base,face),
+          ref:[cx-ox,0.2,cz-oz]});
       }
     }
   }
-  // 平顶：山顶是断崖台地而不是针尖，远看才有"山"的体量
   const top=rings[rings.length-1];
   if (top.length>1){
-    const cy=HS[HS.length-1]*hsc, cx=ox+lean, topCenter=[cx,cy,oz];
-    for (let j=0;j<top.length;j++){
-      Q.push({p:[top[j],top[(j+1)%top.length],topCenter], c:col, ref:[0,1,0]});
+    const cy=prof[prof.length-1]*hgt;
+    const cx=rox[rox.length-1]+lean, cz=roz[roz.length-1];
+    for (let j=0;j<top.length;j++)
+      Q.push({p:[top[j],top[(j+1)%top.length],[cx,cy,cz]], c:rockShade(base,1.05), ref:[0,1,0]});
+  }
+}
+
+function pushBoulder(Q,seed,ox,oy,oz,r,hgt,base,seg=9,ringsN=5){
+  const R=[];
+  for (let i=0;i<=ringsN;i++){
+    const ph=i/ringsN;
+    const rr=r*Math.sin(ph*Math.PI)*(0.86+0.22*h3([seed,i,1]));
+    const y=oy+hgt*ph;
+    const n=rr<0.02?1:seg;
+    const ring=[];
+    for (let j=0;j<n;j++){
+      const a=j/seg*TAU;
+      const jr=0.84+0.30*h3([seed,i*1.7,j*2.1]);
+      ring.push([ox+Math.cos(a)*rr*jr, y, oz+Math.sin(a)*rr*jr]);
+    }
+    R.push(ring);
+  }
+  for (let i=0;i<R.length-1;i++){
+    const A=R[i], B=R[i+1];
+    const face=0.88+0.22*h3([seed,i,7]);
+    if (A.length===1 || B.length===1){
+      const a0=A.length===1?A[0]:null, b0=B.length===1?B[0]:null;
+      if (A.length===1){
+        for (let j=0;j<B.length;j++){
+          const b1=B[j], b2=B[(j+1)%B.length];
+          Q.push({p:[A[0],b2,b1], c:rockShade(base,face), ref:[(b1[0]+b2[0])/2-ox,0.2,(b1[2]+b2[2])/2-oz]});
+        }
+      } else {
+        for (let j=0;j<A.length;j++){
+          const a1=A[j], a2=A[(j+1)%A.length];
+          Q.push({p:[a1,a2,B[0]], c:rockShade(base,face), ref:[(a1[0]+a2[0])/2-ox,0.2,(a1[2]+a2[2])/2-oz]});
+        }
+      }
+    } else {
+      for (let j=0;j<A.length;j++){
+        const k=(j+1)%A.length;
+        const cx=(A[j][0]+A[k][0]+B[j][0]+B[k][0])/4;
+        const cz=(A[j][2]+A[k][2]+B[j][2]+B[k][2])/4;
+        Q.push({p:[A[j],A[k],B[k],B[j]], c:rockShade(base,face), ref:[cx-ox,0.2,cz-oz]});
+      }
     }
   }
 }
-function buildSeaStack(seed, mount){
-  const Q=[];
-  stackQuads(seed, mount, 0, 0, 1, 1, Q);
-  // 远山加一座矮峰：单峰在雾里容易读成一根柱子
-  if (mount) stackQuads(seed+2.7, false, 0.62, 0.18, 0.58, 0.58, Q);
+
+function pushPrism(Q,seed,ox,oz,r,h,base,tilt=0.08){
+  const n=6, bot=[], mid=[], top=[];
+  const leanX=(h3([seed,9,1])-0.5)*tilt*2, leanZ=(h3([seed,9,2])-0.5)*tilt*2;
+  for (let j=0;j<n;j++){
+    const a=j/n*TAU+h3([seed,1,0])*0.25;
+    const rr=r*(0.82+0.34*h3([seed,j,2]));
+    const ty=h*(0.86+0.20*h3([seed,j,3]));
+    bot.push([ox+Math.cos(a)*rr, 0, oz+Math.sin(a)*rr]);
+    mid.push([ox+Math.cos(a)*rr*0.99+leanX*0.55, h*0.92, oz+Math.sin(a)*rr*0.99+leanZ*0.55]);
+    top.push([ox+Math.cos(a)*rr*0.86+leanX, ty, oz+Math.sin(a)*rr*0.86+leanZ]);
+  }
+  for (let j=0;j<n;j++){
+    const k=(j+1)%n;
+    Q.push({p:[bot[j],bot[k],mid[k],mid[j]], c:rockShade(base,0.80+0.16*h3([seed,j,6])),
+      ref:[(bot[j][0]+bot[k][0])/2-ox,0,(bot[j][2]+bot[k][2])/2-oz]});
+    Q.push({p:[mid[j],mid[k],top[k],top[j]], c:rockShade(base,1.05+0.14*h3([seed,j,7])),
+      ref:[(mid[j][0]+mid[k][0])/2-ox,0.2,(mid[j][2]+mid[k][2])/2-oz]});
+  }
+  const cy=top.reduce((s,p)=>s+p[1],0)/n;
+  for (let j=0;j<n;j++)
+    Q.push({p:[top[j],top[(j+1)%n],[ox+leanX,cy+0.02,oz+leanZ]], c:rockShade(base,1.28), ref:[0,1,0]});
+}
+
+const ROCK_VARIANTS = [
+  // A 层积断崖：宽基座 + 水平岩层外挑 + 平顶台地
+  seed => { const Q=[];
+    pushStack(Q,{seed, prof:[0,.10,.20,.30,.40,.50,.60,.70,.80,.90,1],
+      rad:[1,1.00,1.06,.96,1.00,.88,.90,.76,.78,.58,.42], base:[0.145,0.125,0.105],
+      strata:true, lean:0.08, lobes:[[3,.10,0],[5,.05,1]], seg:20});
+    pushBoulder(Q,seed+1,-0.62,-0.08,0.35,0.32,0.26,[0.10,0.09,0.08]);
+    pushBoulder(Q,seed+2,0.66,-0.08,0.22,0.28,0.22,[0.095,0.085,0.08]);
+    return Q; },
+  // B 喀斯特双峰：两座分开的石灰岩塔 + 竖向溶沟
+  seed => { const Q=[];
+    pushStack(Q,{seed, ox:-0.50, rScale:0.78, prof:[0,.12,.25,.38,.50,.65,.80,.92,1],
+      rad:[1,.97,.94,.86,.80,.68,.50,.30,.10], base:[0.195,0.178,0.150],
+      lean:0.12, lobes:[[8,.14,0],[3,.09,1]], seg:18});
+    pushStack(Q,{seed:seed+3, ox:0.58, oz:0.10, rScale:0.58, hgt:0.80,
+      prof:[0,.14,.30,.46,.62,.76,.88,1], rad:[1,.96,.90,.82,.70,.52,.30,.10],
+      base:[0.185,0.17,0.145], lean:0.10, lobes:[[7,.12,0],[4,.07,1]], seg:16});
+    pushStack(Q,{seed:seed+7, hgt:0.22, rScale:1.02, prof:[0,.55,1],
+      rad:[1,.82,.58], base:[0.10,0.10,0.10], lobes:[[3,.08,0]], seg:14});
+    return Q; },
+  // C 崩积山脊：低矮宽山脊 + 基部巨石 + 峰顶岩块
+  seed => { const Q=[];
+    pushStack(Q,{seed, rScale:1.10, hgt:0.64, prof:[0,.14,.28,.42,.58,.72,.86,1],
+      rad:[1,.98,.92,.84,.70,.52,.30,.10], base:[0.070,0.074,0.083],
+      lean:0.20, lobes:[[2,.18,0],[4,.08,1]], seg:18});
+    pushBoulder(Q,seed+1,-0.68,-0.10,0.18,0.42,0.34,[0.085,0.087,0.095]);
+    pushBoulder(Q,seed+2,0.58,-0.10,-0.32,0.46,0.28,[0.08,0.082,0.09]);
+    pushBoulder(Q,seed+3,0.10,-0.10,0.62,0.38,0.24,[0.075,0.078,0.086]);
+    return Q; },
+  // D 石灰岩塔：单塔 + 外挑岩层 + 顶部小峰
+  seed => { const Q=[];
+    pushStack(Q,{seed, rScale:0.82, prof:[0,.16,.32,.46,.58,.70,.82,.92,1],
+      rad:[1,1.12,.90,1.02,.74,.82,.54,.62,.16], base:[0.185,0.17,0.148],
+      lean:0.20, lobes:[[10,.14,0],[5,.08,1]], seg:18});
+    pushStack(Q,{seed:seed+5, ox:0.48, oz:-0.18, rScale:0.48, hgt:0.56,
+      prof:[0,.20,.40,.60,.80,1], rad:[1,.94,.82,.66,.40,.08],
+      base:[0.165,0.15,0.128], lean:0.08, lobes:[[7,.06,0]], seg:14});
+    return Q; },
+  // E 柱状节理：粗玄武岩柱簇 + 基座（参考 bamyazi column）
+  seed => { const Q=[];
+    pushPrism(Q,seed,0,0,1.00,0.14,[0.060,0.064,0.074],0.05);
+    const cols=[[-.45,-.15,.48,.95],[.05,-.40,.45,1.00],[.50,-.05,.40,.68],
+                [-.28,.42,.38,.60],[.32,.42,.36,.50]];
+    cols.forEach((c,i)=>pushPrism(Q,seed+i*2.3,c[0],c[1],c[2],c[3],[0.065,0.068,0.078],0.10));
+    return Q; },
+  // F 崩积巨石群：四块叠置的粗砾岩（参考 MediaGeni low-poly boulder）
+  seed => { const Q=[];
+    pushBoulder(Q,seed,0,-0.08,0,0.92,1.05,[0.135,0.122,0.105],11,6);
+    pushBoulder(Q,seed+1,-0.72,-0.08,0.20,0.62,0.60,[0.12,0.11,0.098],9,5);
+    pushBoulder(Q,seed+2,0.68,-0.08,-0.20,0.58,0.65,[0.13,0.118,0.102],9,5);
+    pushBoulder(Q,seed+3,0.10,-0.08,0.65,0.50,0.50,[0.115,0.105,0.095],9,5);
+    pushBoulder(Q,seed+4,-0.10,-0.08,-0.55,0.45,0.40,[0.11,0.10,0.09],8,4);
+    return Q; }
+];
+function buildRockVariant(kind, seed){
+  const Q = ROCK_VARIANTS[clamp(kind|0,0,5)](seed);
+  return quadMesh(Q);
+}
+
+/* 货箱：一个带盖的小木箱，暖光由 2D 光晕补，几何只负责体块 */
+function buildCrate(){
+  const w=0.30,h=0.55,d=0.30;
+  const V=[[-w,0,-d],[w,0,-d],[w,0,d],[-w,0,d],[-w,h,-d],[w,h,-d],[w,h,d],[-w,h,d]];
+  const F=[[0,3,2,1],[4,5,6,7],[0,1,5,4],[2,3,7,6],[1,2,6,5],[3,0,4,7]];
+  const Q=F.map(f=>{
+    const p=f.map(i=>V[i]);
+    const cx=(p[0][0]+p[1][0]+p[2][0]+p[3][0])/4;
+    const cy=(p[0][1]+p[1][1]+p[2][1]+p[3][1])/4-h/2;
+    const cz=(p[0][2]+p[1][2]+p[2][2]+p[3][2])/4;
+    return {p, c:[0.3,0.2,0.11], ref:[cx,cy,cz]};
+  });
   return quadMesh(Q);
 }
 
@@ -1571,8 +2350,11 @@ function glInit(){
     const oc = buildOcean();
     M.ocean = mesh(oc.data, [{loc:0,size:2}], oc.idx);
     M.ship  = mesh(buildShip(), [{loc:0,size:3},{loc:1,size:3},{loc:2,size:3},{loc:3,size:1}]);
-    M.rocks = [1.7,3.1,5.3].map(s=>mesh(buildSeaStack(s,false), [{loc:0,size:3},{loc:1,size:3}]));
-    M.mount = mesh(buildSeaStack(9.7,true), [{loc:0,size:3},{loc:1,size:3}]);
+    // quadMesh 的顶点是 pos3+nrm3+col3+emis1（10 float）；属性必须按整条 stride 绑定，
+    // 少绑一条会让 GL 从颜色里读位置——礁石会变成一堆偶然的尖刺。
+    const SOLID_ATTRS=[{loc:0,size:3},{loc:1,size:3},{loc:2,size:3},{loc:3,size:1}];
+    M.rocks = [0,1,2,3,4,5].map(k=>mesh(buildRockVariant(k, 1.7+k*1.31), SOLID_ATTRS));
+    M.crate = mesh(buildCrate(), SOLID_ATTRS);
     M.quad  = mesh(new Float32Array([-1,-1, 1,-1, -1,1, 1,-1, 1,1, -1,1]), [{loc:0,size:2}]);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.CULL_FACE);
@@ -1687,7 +2469,6 @@ function drawRocks(proj, view, pal){
   P.rock.v3a('uFogCol', pal.fog);
   P.rock.f('uHaze', pal.haze); P.rock.f('uFogFar', pal.fogFar);
   P.rock.f('uLightning', G.lightning);
-  P.rock.v3a('uBase',[0.078,0.096,0.122]);
   for (const R of reefs) if (R.alive){
     const D = SHIP_D + (R.s - G.dist);
     if (D < 1.0 || D > 215) continue;
@@ -1696,11 +2477,31 @@ function drawRocks(proj, view, pal){
     const sx = R.decor ? R.hw*1.75 : R.hw;
     const sz = R.decor ? R.hw*0.85 : R.hw;
     const m = m4modelS(R.X, -0.35, CAM.back-D, 0, R.yaw, 0, sx, R.hgt, sz);
-    const mesh = R.decor ? M.mount : M.rocks[(R.mesh|0)%3];
+    const mesh = M.rocks[R.variant!=null ? (R.variant|0)%6 : ROCK_PICK-1];
     P.rock.m4('uModel', m);
     P.rock.f('uHaze', pal.haze + (1-fade)*0.12);        // 远处淡入雾里
     gl.bindVertexArray(mesh.vao);
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+  }
+}
+
+function drawCrates(proj, view, pal){
+  P.rock.use();
+  P.rock.m4('uProj',proj); P.rock.m4('uView',view);
+  P.rock.v3a('uCamPos',[0,CAM.h,CAM.back]);
+  P.rock.v3a('uSunDir',pal.sunDir); P.rock.v3a('uSunCol',pal.sunCol);
+  P.rock.v3a('uAmbSky',pal.zenith); P.rock.v3a('uAmbSea',pal.water);
+  P.rock.v3a('uFogCol',pal.fog);
+  P.rock.f('uHaze',pal.haze); P.rock.f('uFogFar',pal.fogFar); P.rock.f('uLightning',G.lightning);
+  for (const C of crates) if (C.alive){
+    const D=SHIP_D+(C.s-G.dist);
+    if (D<1 || D>130) continue;
+    const bob=0.03*Math.sin(G.time*2.2+C.phase);
+    const m=m4modelS(C.X, 0.02+bob, CAM.back-D, 0, 0.4+C.phase, 0,
+      TUNE.crate.hw, TUNE.crate.hgt, TUNE.crate.hw);
+    P.rock.m4('uModel',m);
+    gl.bindVertexArray(M.crate.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, M.crate.count);
   }
 }
 
@@ -1747,7 +2548,8 @@ function renderGL(){
   drawSky(view, pal);
   drawOcean(proj, view, pal);
   drawRocks(proj, view, pal);
-  const sw = drawShip3D(proj, view, pal);
+  drawCrates(proj, view, pal);
+  const sw = G.gallery ? null : drawShip3D(proj, view, pal);
 
   // 桅灯 + 光点（加性公告板）
   gl.enable(gl.BLEND);
@@ -1814,19 +2616,25 @@ function renderUI(){
   ctx.translate(ox,oy);
   ctx.scale(scale,scale);
   ctx.beginPath(); ctx.rect(0,0,375,667); ctx.clip();
+  if (G.gallery){ drawGalleryLabels(); ctx.restore(); return; }
 
   // 节拍线 / 风向箭头是"操作中的参照物"，结算页与标题页不该残留（遮罩是半透明的，会透出来）
   const playingUI = G.state==='playing' || G.state==='port';
   drawParticles2D();
   drawLights();
-  if (playingUI){ drawLookBeam(); drawBeat(); drawWind(); drawHint(); }
+  drawCrateUI();
+  if (playingUI){ drawLookBeam(); drawBeat(); drawWind(); }
   drawVignette();
-  if (G.state==='playing') drawThrottle();
-  if (playingUI) drawHUD();
+  if (G.state==='playing') drawControls();
+  if (G.state==='playing') drawHUD();
+  drawToasts();
   if (G.flash>0){ ctx.fillStyle=rgba(C.danger,0.12*G.flash); ctx.fillRect(0,0,375,667); }
   if (G.state==='title') drawTitle();
   else if (G.state==='port') drawPort();
   else if (G.state==='result') drawResult();
+
+  if (G.userPaused) drawPause();
+  if (G.guide) drawGuide();
 
   ctx.restore();
 }
@@ -1850,6 +2658,18 @@ function render(){
   adaptQuality(performance.now()-t0);
 }
 
+function drawCrates2D(){
+  for (const C of crates) if (C.alive){
+    const D=SHIP_D+(C.s-G.dist);
+    if (D<2||D>120) continue;
+    const x=187+(C.X/HALF_W)*187, y=fallbackY(D);
+    const s=clamp(220/D,3,20);
+    ctx.fillStyle='#8A5A2B'; ctx.fillRect(x-s*0.5,y-s*0.7,s,s*0.7);
+    ctx.strokeStyle='rgba(40,24,10,0.9)'; ctx.lineWidth=1;
+    ctx.strokeRect(x-s*0.5+0.5,y-s*0.7+0.5,s-1,s*0.7-1);
+    ctx.fillStyle='#FFD27A'; ctx.beginPath(); ctx.arc(x,y-s*0.85,1.8,0,TAU); ctx.fill();
+  }
+}
 function render2D(){
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.fillStyle=C.seaDeep; ctx.fillRect(0,0,VW,VH);
@@ -1913,6 +2733,7 @@ function render2D(){
     ctx.beginPath(); ctx.moveTo(x-w*0.55,y+1); ctx.lineTo(x+w*0.55,y+1); ctx.stroke();
   }
 
+  drawCrates2D();
   drawBeat();
   drawLights();
   drawFog();
@@ -1936,10 +2757,11 @@ function render2D(){
   }
 
   drawShip(G.ship.x,520);
-  drawHint();
+  drawCrateUI();
   drawVignette();
-  if (G.state==='playing') drawThrottle();
-  drawHUD();
+  if (G.state==='playing') drawControls();
+  if (G.state==='playing') drawHUD();
+  drawToasts();
 
   // 撞礁红闪
   if (G.flash>0){ ctx.fillStyle=rgba(C.danger,0.12*G.flash); ctx.fillRect(0,0,375,667); }
@@ -1947,6 +2769,9 @@ function render2D(){
   if (G.state==='title') drawTitle();
   else if (G.state==='port') drawPort();
   else if (G.state==='result') drawResult();
+
+  if (G.userPaused) drawPause();
+  if (G.guide) drawGuide();
 
   ctx.restore(); ctx.restore();
 }
@@ -1957,6 +2782,14 @@ function render2D(){
 const STEP=1/60;
 let acc=0, last=performance.now();
 function step(dt){
+  if (G.userPaused) return;
+  if (G.guide){
+    G.guide.t += dt;
+    G.time += dt;
+    stepFx(dt);
+    if (G.guide.t >= G.guide.dur) endGuide();
+    return;
+  }
   if (G.state==='playing'){
     // 船体归零是唯一硬死：任意来源（含 __DBG 注入）在 1 帧内结算
     if (G.hull<=0){
@@ -1994,7 +2827,44 @@ function frame(ts){
   requestAnimationFrame(frame);
 }
 glInit();
+if (GALLERY) setupGallery();
 requestAnimationFrame(frame);
+
+/* ============================================================
+   10B. 海山对比页 — ?gallery=1，同机位同光照的 A–F 六宫格
+   ============================================================ */
+function setupGallery(){
+  G.state='playing'; G.paused=true; G.gallery=true; G.dist=1000;
+  G.seg=0; G.segFrom=0; G.segTo=0; G.segBlend=1; G.dbgSkipGuide=true;
+  G.guide=null; G.speed=8; G.hull=5; G.water=100; G.cargo=0; G.shield=0;
+  for (const r of reefs) r.alive=false;
+  for (const c of crates) c.alive=false;
+  for (const l of lights) l.alive=false;
+  const xs=[-8.5,-5.1,-1.7,1.7,5.1,8.5];
+  xs.forEach((X,i)=>spawn(reefs,{ s:G.dist+24, X, hw:0.95, hgt:5.2, yaw:0.35,
+    variant:i, decor:true, passed:true, first:false }));
+}
+function drawGalleryLabels(){
+  const names=['层积断崖','喀斯特双峰','崩积山脊','石灰岩塔','柱状节理','崩积巨石'];
+  for (const R of reefs) if (R.alive && R.variant!=null){
+    const D=SHIP_D+(R.s-G.dist);
+    const p=waterToScreen(R.X, CAM.back-D); if (!p) continue;
+    const depth=CAM.h*SIN_P + D*COS_P;
+    const hp=R.hgt*333.5/(depth*TAN_Y);
+    const y=p.y-hp-18;
+    ctx.fillStyle='rgba(5,10,20,0.76)'; roundRect(p.x-28,y-14,56,28,6); ctx.fill();
+    ctx.strokeStyle='rgba(200,216,232,0.30)'; ctx.lineWidth=1; roundRect(p.x-28,y-14,56,28,6); ctx.stroke();
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillStyle=C.lamp; ctx.font='600 11px ui-monospace, monospace'; ctx.fillText('ABCDEF'[R.variant],p.x,y-5);
+    ctx.fillStyle=rgba(C.moon,0.82); ctx.font='7.5px "PingFang SC", sans-serif'; ctx.fillText(names[R.variant],p.x,y+7);
+  }
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle=rgba(C.moon,0.88); ctx.font='600 13px "PingFang SC", sans-serif';
+  ctx.fillText('海山 A–F',187,26);
+  ctx.fillStyle=rgba(C.moon,0.45); ctx.font='9px ui-monospace, monospace';
+  ctx.fillText('?rock=1..6',187,44);
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+}
 
 /* ============================================================
    11. 存档 &__DBG — TECH §9.1 自动化断言钩子
@@ -2004,48 +2874,90 @@ window.__DBG = {
   snapshot(){
     return {
       state:G.state, dist:G.dist, seg:G.seg, bpm:bpm(),
-      water:G.water, waterMax:waterMax(), hull:G.hull, cargo:G.cargo,
-      speed:G.speed, trust:G.trust.slice(), pitch:G.ship.pitch/D2R,
+      water:G.water, waterMax:waterMax(), hull:G.hull, cargo:G.cargo, shield:G.shield,
+      speed:G.speed, pitch:G.ship.pitch/D2R,
       roll:G.ship.roll/D2R, x:G.ship.x, ballast:G.ballast,
       lookSide:G.lookSide, lookHits:G.lookHits, lookMiss:G.lookMiss,
       reefs:reefs.filter(r=>r.alive).length,
       lights:lights.filter(l=>l.alive).length,
+      crates:crates.filter(c=>c.alive).length,
       parts:parts.filter(p=>p.alive).length,
       windSide:G.windSide, dryTimer:G.dryTimer, time:G.time,
-      result:G.result, best:G.best, throttle:G.throttle
+      result:G.result, best:G.best, throttle:G.throttle,
+      paused:!!G.userPaused, guide:G.guide?{seg:G.guide.seg,t:+G.guide.t.toFixed(2)}:null,
+      reel:!!G.reelCrate, ballastBtn:ballastBtnOn(), lookBtn:lookBtnOn()
     };
   },
-  reset(){ G.state='title'; G.dist=0; G.seg=0; G.water=100; G.hull=5; G.cargo=0;
-    G.trust=[2,2,2]; G.speed=8; G.result=''; G.portIdx=-1; resetWorld(); },
+  reset(){ G.state='title'; G.dist=0; G.seg=0; G.water=100; G.hull=5; G.cargo=0; G.shield=0;
+    G.speed=8; G.result=''; G.portIdx=-1; G.userPaused=false; G.helpOpen=false;
+    resetWorld(); G.dbgSkipGuide=true; },
   start(){ startRun(); },
+  guideOn(v){ G.dbgSkipGuide=!v; },
+  guideSkip(){ endGuide(); },
+  showGuide(seg){ G.dbgSkipGuide=false; startGuide(seg|0); },
   setDist(m){
     if (G.state!=='playing') startRun();
     G.dist=m;
     let ns=TUNE.dist.segs.findIndex(s=>m<s); if (ns<0) ns=4;
     G.seg=ns; G.segFrom=ns; G.segTo=ns; G.segBlend=1;
-    resetWorld();
+    resetWorld(); G.guide=null; G.pendingGuide=-1;
   },
   setRes(p){ if ('water' in p) G.water=p.water; if ('hull' in p) G.hull=p.hull;
-    if ('cargo' in p) G.cargo=p.cargo; if ('trust' in p) G.trust=p.trust.slice(); },
+    if ('cargo' in p) G.cargo=p.cargo; if ('shield' in p) G.shield=p.shield;
+    G.water=Math.min(G.water,waterMax()); },
   setSpeed(v){ G.speed=v; },
   setPhase(p){ G.beatPhase=p; },
   pause(v){ G.paused=!!v; },
   injectTap(side){ tapQueue.push({ x: side==='L'?80:(side==='R'?290:187), side:side||'C' }); inputStep(STEP); },
-  injectHold(ms){ G.dbgBallastUntil=G.time+ms/1000; holdQueue.push({ ms }); inputStep(STEP); },
+  injectHold(ms){ G.dbgBallastUntil=G.time+ms/1000; inputStep(STEP); },
   pinBallast(v){ G.pinBallast=!!v; },
   injectSteer(dx){ G.ship.x=clamp(G.ship.x+dx*TUNE.steer.gain,TUNE.steer.xMin,TUNE.steer.xMax); },
   tick(sec){ let t=0; while (t<sec){ step(STEP); t+=STEP; } },
   spawnLight(side){ return spawn(lights,{ s:G.dist+30, X:side==='L'?-1.6:1.6, side,
-    lit:false,salvaged:false,phase:0,passed:false }); },
+    lit:false,phase:0,passed:false }); },
+  spawnCrate(s,X,lamp){ return spawnCrateAt(s,X,!!lamp); },
+  hookNearest(){ tryHookKey(); },
+  reel(v){ keyReel=!!v; inputStep(STEP); },
   clearEnt(){ for (const p of parts) p.alive=false; for (const r of reefs) r.alive=false;
-    for (const l of lights) l.alive=false; G.lightning=0; G.flash=0; },
+    for (const l of lights) l.alive=false; for (const c of crates) c.alive=false;
+    G.lightning=0; G.flash=0; G.reelCrate=null; },
   reefInfo(){ return reefs.filter(r=>r.alive).map(r=>({s:+r.s.toFixed(2), X:+r.X.toFixed(2),
     hw:+r.hw.toFixed(2), hgt:+r.hgt.toFixed(2), decor:!!r.decor, passed:!!r.passed})); },
   lightInfo(){ return lights.filter(l=>l.alive).map(l=>({s:+l.s.toFixed(2), X:+l.X.toFixed(2), side:l.side, lit:!!l.lit})); },
+  crateInfo(){ return crates.filter(c=>c.alive).map(c=>{ const p=crateScreen(c);
+    return {s:+c.s.toFixed(2), X:+c.X.toFixed(2), D:+(SHIP_D+(c.s-G.dist)).toFixed(2),
+    x:p?+p.x.toFixed(1):null, y:p?+p.y.toFixed(1):null, hooked:!!c.hooked,
+    needle:+c.needle.toFixed(3), hold:+c.hold.toFixed(3),
+    bandPos:+c.bandPos.toFixed(3), bandH:+c.bandH.toFixed(3)}; }); },
+  reelBot(sec){ let t=0; while (t<sec){ const C=G.reelCrate;
+    keyReel = !!(C && C.needle < C.bandPos + C.bandH*0.18);
+    inputStep(STEP); step(STEP); t+=STEP; }
+    keyReel=false; },
+  hit(reason){ damage(reason||'测试'); },
+  rockCounts(){ return M.rocks.map(m=>m.count); },
+  rockBounds(k){
+    const d=buildRockVariant((k|0)-1, 1.7+(k-1)*1.31);
+    let mn=[1e9,1e9,1e9], mx=[-1e9,-1e9,-1e9];
+    for (let i=0;i<d.length;i+=10) for (let a=0;a<3;a++){ mn[a]=Math.min(mn[a],d[i+a]); mx[a]=Math.max(mx[a],d[i+a]); }
+    return {n:d.length, mn:mn.map(v=>+v.toFixed(3)), mx:mx.map(v=>+v.toFixed(3))};
+  },
+  setPause(v){ togglePause(!!v); },
+  help(v){ G.helpOpen=!!v; },
+  portChoose(i){ choosePort(i|0); },
+  portLeave(){ leavePort(); },
   throttle(v){ G.dbgThrottle=!!v; inputStep(STEP); },
   mute(v){ muted=!!v; },
   seed(n){ _seed = (n>>>0) || 1; },
-  freeze(t){ G.time=t; G.paused=true; }
+  freeze(t){ G.time=t; G.paused=true; },
+  galleryOne(n){
+    n=Math.min(6,Math.max(1,n|0));
+    G.gallery=true; G.paused=true; G.state='playing'; G.dist=1000;
+    G.seg=0; G.segFrom=0; G.segTo=0; G.segBlend=1; G.dbgSkipGuide=true;
+    G.guide=null; for (const r of reefs) r.alive=false;
+    for (const l of lights) l.alive=false; for (const c of crates) c.alive=false;
+    spawn(reefs,{ s:G.dist+4, X:0, hw:2.2, hgt:7.2, yaw:0.30, variant:n-1,
+      decor:true, passed:true, first:false });
+  }
 };
 
 })();
