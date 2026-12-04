@@ -666,8 +666,11 @@ function startGuide(key){
   G.throttle=false; G.ballast=false; G.reelHold=false;
   pointers.clear(); clearKeys(); steerEvents.length=0;
 }
-/* 统一调度入口：任何引导/海盗/划桨/货箱引导撞车都先排队，不硬插 */
+/* 统一调度入口：任何引导/海盗/划桨/货箱引导撞车都先排队，不硬插。
+   段切换传的是数字段号（0–4），必须先转成 SEG_KEYS 字符串，
+   否则 GUIDES[2] 为 undefined 会被静默丢弃——v3.4.1 前四张段引导全部因此丢失。 */
 function queueGuide(key){
+  if (typeof key==='number') key=SEG_KEYS[key]||'steer';
   if (G.dbgSkipGuide || !GUIDES[key]) return;
   if (!modalBusy() && guideSpacingOk()){ startGuide(key); return; }
   G.flow.pendingGuideKey=key;
@@ -3820,6 +3823,8 @@ window.__DBG = {
   pirate(){ openPirate(); return !!G.pirate; },
   pirateOff(){ G.pirate=null; G.pirateNext=1e9; G.pirateGuideDone=true; G.flow.pendingPirate=false;
     if (G.state==='pirate') G.state='playing'; },
+  pirateOn(){ G.pirateNext=Math.max(G.dist+300,TUNE.pirate.first); G.pirateGuideDone=false;
+    G.flow.pendingPirate=false; },
   pirateSamples(n){ const out=[]; for (let i=0;i<(n|0);i++){
     G.pirate=null; G.state='playing'; G.flow.grace=0; openPirate();
     if (G.pirate) out.push(G.pirate.q.q+'|'+G.pirate.q.opts.map(o=>o.label).join(','));

@@ -102,7 +102,7 @@ node tools/qa.mjs g1-line.html       # 单文件
 
 ---
 
-## 《夜航》验收（`tools/qa-voyage.mjs`，67 条）
+## 《夜航》验收（`tools/qa-voyage.mjs`，68 条）
 
 六作的验收口径见上；《夜航》是独立作品，断言单独成文件，全部纳入 `qa-all.sh`。
 
@@ -160,6 +160,7 @@ node tools/qa.mjs g1-line.html       # 单文件
 | V45 | 恢复缓冲 | 成功后 `resumeInvuln≈1.2 s` 且速度回 12 |
 | V46 | 浓雾可驱散 | debuff 期间瞭望仍减雾 ≥0.2；debuff 结束后自然清到 0 |
 | V47 | 货物容量与密度 | 容量 5；海面同时未挂钩货箱 ≤2 |
+| V48 | 全程引导序列 | 一次连续航行中 `steer→throttle→paddle→crate→ballast→pirate→look→all` 八张按序弹出；压舱卡在离港后（>1100 m）、海盗卡在遭遇前 120 m |
 | P1 | 60 s 连续航行 | 无崩溃，`dist > 0` |
 | P2 | 1100 m 港口触发 | `state = port` |
 | P3 | 3000 m 到港结算 | `result = 抵达` |

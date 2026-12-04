@@ -470,6 +470,27 @@ try {
   log(maxLive>=1 && maxLive<=2 && dc.lookHits===3,
       'V47 海面同时最多 2 个漂浮货箱', `maxLive=${maxLive} hits=${dc.lookHits}`);
 
+  // V48 全程引导序列：八张引导必须按序弹出（回归 v3.4.1 段引导被 numeric 丢弃的缺陷）
+  await ev('__DBG.reset(); __DBG.guideOn(true); __DBG.start(); __DBG.pirateOn(); __DBG.noPaddle(); __DBG.noReef(); __DBG.setRes({hull:9999,water:9999}); __DBG.throttle(true)');
+  const seq=[];
+  for (let i=0;i<120;i++){
+    await ev('__DBG.tick(2)');
+    const s = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+    if (s.guide && (!seq.length || seq[seq.length-1].k!==s.guide.key))
+      seq.push({k:s.guide.key, d:Math.round(s.dist)});
+    if (s.state==='port') await ev('__DBG.portLeave()');
+    if (s.state==='pirate') await ev('__DBG.pirateOff()');
+    if (s.state==='result' || s.dist>3050) break;
+  }
+  await ev('__DBG.throttle(false)');
+  const seqKeys = seq.map(x=>x.k).join(',');
+  const ballastD = (seq.find(x=>x.k==='ballast')||{}).d || 0;
+  const pirateD = (seq.find(x=>x.k==='pirate')||{}).d || 0;
+  log(seqKeys==='steer,throttle,paddle,crate,ballast,pirate,look,all' &&
+      ballastD>1100 && pirateD>=1380 && pirateD<1500,
+      'V48 八张引导按序触发（含离港压舱 / 海盗前 120m）',
+      `${seqKeys} ballast@${ballastD} pirate@${pirateD}`);
+
   // ---- 玩法闭环补充 ----
   // 隔离：船体设大，避免 60s 无操作被礁石撞沉掩盖"引擎是否崩溃"的判断
   await ev('__DBG.reset(); __DBG.start(); __DBG.setRes({hull:999}); __DBG.tick(60)');

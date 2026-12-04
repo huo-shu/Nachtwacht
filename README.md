@@ -14,7 +14,7 @@
 ├── archive/                # 归档：六个机制原型（v0.2 冻结）+ 旧入口，见 archive/README.md
 ├── docs/
 │   ├── CONVENTIONS.md      # 运行时约定（六作的唯一真源）
-│   ├── ACCEPTANCE.md       # 验收矩阵与 __DBG 钩子（含《夜航》67 条）
+│   ├── ACCEPTANCE.md       # 验收矩阵与 __DBG 钩子（含《夜航》68 条）
 │   ├── WORKLOG.md          # 工作记录：各阶段决策依据、被推翻的判断、踩过的坑
 │   ├── DESIGN-v0.2.md      # 六作 v0.2 视觉规范
 │   ├── DESIGN-voyage.md    # 《夜航》玩法 / 数值 / 视觉 / 音频
@@ -31,7 +31,7 @@
 | `check-invariants.mjs` | 六作的运行时约定不变量 |
 | `verify-levels.mjs` | G2 关卡可解性（唯一硬门槛） |
 | `qa.mjs` / `qa-mechanics.mjs` / `qa-v02.mjs` / `qa-spec.mjs` / `qa-visual.mjs` / `qa-motion.mjs` | 六作的分层验收 |
-| `qa-voyage.mjs` | 《夜航》67 条断言 + 全部归档截图 |
+| `qa-voyage.mjs` | 《夜航》68 条断言 + 全部归档截图 |
 | `qa-all.sh` | 以上全部串起来跑（十阶段） |
 | `shot.mjs` | 人工截图助手：`node tools/shot.mjs <html> <out.png> [w] [h] [waitMs] [注入表达式]` |
 | `contact-sheet.py` | 把 `v02-thumbs/` 打乱拼成辨识测试图（种子固定） |
@@ -100,7 +100,7 @@ node tools/preflight.mjs          # 静态自检：外链 / viewport / touch-act
 node tools/verify-levels.mjs      # G2 关卡可解性（唯一硬门槛）
 node tools/qa.mjs                 # 通用浏览器验收 + 双视口截图
 node tools/qa-mechanics.mjs       # 各作品机制断言
-node tools/qa-voyage.mjs          # 《夜航》67 条断言（TECH §9.1/§9.2/§9.3）
+node tools/qa-voyage.mjs          # 《夜航》68 条断言（TECH §9.1/§9.2/§9.3）
 sh   tools/qa-all.sh              # 全量：以上全部 + spec/visual/motion
 SHOTS=1 sh tools/qa-all.sh        # 同上，并重写 docs/shots/ 下的验收截图
 node tools/build-dist.mjs v3.4.0  # 生成最小发布包 dist/voyage-v3.4.0.zip

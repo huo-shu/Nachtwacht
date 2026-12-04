@@ -629,3 +629,35 @@ pos3+nrm3+col3+emis1（10 float），网格却只绑了 pos+nrm（6 float），G
 ### 版本
 
 `v3.4.0`（四轨模态 + 迷雾恢复 + 货物密度）；`dist/voyage-v3.4.0.zip`。
+
+---
+
+## 2026-12-04 · v3.4.1：修复四张段引导不弹出
+
+### 触因
+
+试玩反馈"有些机制出来之前没有引导界面出现"。无头全程实测确认：一次连续航行只弹出
+steer / throttle / crate 三张，**S2 划桨、S3 压舱、S4 瞭望、S5 叠加四张段引导全部丢失**。
+
+### 根因
+
+`queueGuide()` 缺少数值段号归一：段切换（`stepWorld`）、离港（`closePort`）、海盗收尾
+（`closePirate`）都传数字段号 `ns`（0–4），而 `GUIDES` 以字符串为键，`GUIDES[2]` 为
+undefined 直接早退。`startGuide()` 有 `SEG_KEYS[key]` 转换，`queueGuide()` 没有——
+统一调度器重构时引入的回归，且既有断言只用 `showGuide()` 手动播卡，测不出触发链路。
+
+### 改动
+
+- `queueGuide()` 入口先做 `typeof key==='number' → SEG_KEYS[key]` 归一，三处调用点一并修复。
+- 新增 `__DBG.pirateOn()`（恢复默认海盗节奏，供引导序列断言使用）。
+- 新增 V48：一次连续航行断言八张引导按序弹出（压舱卡 >1100 m 离港后、海盗卡在遭遇前 120 m）。
+
+### 验证
+
+- 修复前后实测序列：修复前 `steer,throttle,crate`；修复后
+  `steer(0)→throttle(150)→paddle(300)→crate(420)→ballast(1118)→pirate(1380)→look(1900)→all(2600)`。
+- `qa-voyage.mjs` **68 PASS / 0 FAIL**；`preflight` 通过（173.0 KB < 180 KB）。
+
+### 版本
+
+`v3.4.1`（引导触发修复）；`dist/voyage-v3.4.1.zip`。
