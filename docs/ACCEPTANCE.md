@@ -102,7 +102,7 @@ node tools/qa.mjs g1-line.html       # 单文件
 
 ---
 
-## 《夜航》验收（`tools/qa-voyage.mjs`，29 条）
+## 《夜航》验收（`tools/qa-voyage.mjs`，31 条）
 
 六作的验收口径见上；《夜航》是独立作品，断言单独成文件，全部纳入 `qa-all.sh`。
 
@@ -112,7 +112,9 @@ node tools/qa.mjs g1-line.html       # 单文件
 |---|---|---|
 | A0 | `__DBG` 就绪 / 零外链 / 无 JS 错误 | 加载 500 ms 后可用；源码无 `src\|href="//`；`Runtime.exceptionThrown` 为空 |
 | V1 | 0 m 只有掌舵有效 | 航道区点击不改变 `speed`（误差 <1e-6） |
-| V2 | 400 m 解锁划桨 | 点击后 `speed` 改变 |
+| V2 | 300 m 解锁划桨 | 点击后 `speed` 改变 |
+| V2b | 按住加速越巡航并耗水 | 1 s 后 `speed>12` 且 `water<100` |
+| V2c | 礁石是世界固定站位 | 1 s 后同一礁石 `s` 不变、相对距离缩小 |
 | V3 | 1100 m 解锁压舱 | 按住 250 ms 后 `pitch` 改变 |
 | V4 | 1900 m 解锁瞭望 | 左右点击分别得到 `lookSide = L / R` |
 | V5 | 淡水归零 30 s 失败 | `result` 含"漂流" |

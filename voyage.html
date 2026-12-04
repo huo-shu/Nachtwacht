@@ -28,17 +28,26 @@ const TUNE = {
   world: { w: 375, h: 667 },
   hudH: 48, laneBottom: 400,
 
-  dist: { total: 3000, segs: [400, 1100, 1900, 2600, 3000] },
-  speed: { base: 8, min: 3, max: 12, decay: 0.8 },
+  dist: { total: 3000, segs: [300, 1100, 1900, 2600, 3000] },
+  // max=18 只由加速踏板达到；桨只推到 cruise=12。超速后松开以 drag 回落。
+  speed: { base: 8, min: 3, max: 18, cruise: 12, decay: 0.8, accel: 4.5, drag: 2.4, boostCost: 0.2 },
 
   steer: { gain: 1.6, maxV: 400, xMin: 24, xMax: 351, rollK: 0.03 },
-  reef: { fall: [60, 90], gap: [1.4, 0.8], w: [40, 70], minGap: 90, narrow: 62 },
+  // 礁石是世界坐标里的固定山体（单位：米），船向前开过去；间距按"秒"折算成米，
+  // 因此加速时迎来的仍是同样节奏的障碍，而不是把反应时间直接砍半。
+  reef: {
+    timeGap: [2.6, 1.65], gapJit: [0.88, 1.12],
+    hw: [1.15, 1.75], hgt: [4.2, 6.8],
+    minX: 1.5, maxX: 2.8, minGap: 2.8,
+    spawnLead: 140, firstS: 42,
+    decorGap: [34, 58], decorHW: [3.2, 5.6], decorH: [7, 14]
+  },
 
   paddle: { bpm: 96, perfect: 0.09, good: 0.18, gainP: 1.2, gainG: 0.6, penalty: 0.5 },
   ballast: { waveT: 3.5, waveH: [20, 60], holdT: 0.25, lift: 12, cost: 0.2, killAngle: -8 },
-  lookout: { vis: 200, gap: [1.8, 2.5], windT: 8, life: 1.2, holdT: 0.4 },
+  lookout: { vis: 200, gap: [1.8, 2.5], windT: 8, holdT: 0.4 },
 
-  storm: { bpm: 132, waveH: 80, reefMul: 1.5, lookMul: 0.8, vis: 120, gapMul: 1.4 },
+  storm: { bpm: 132, waveH: 80, lookMul: 0.8, vis: 120 },
 
   res: { water: 100, waterBase: 0.08, waterPaddle: 0.08, low: 30, hull: 5, cargo: 6, cargoCost: 8 },
 
@@ -230,7 +239,10 @@ const pointers = new Map();
 let tapQueue = [];            // { x, side, heldMs }
 let holdQueue = [];           // { ms }
 let steerEvents = [];         // 累计 dx
-let keySpace = false;
+let keySpace = false, keyThrottle = false;
+
+// 加速踏板：右下角，按住即推速（拇指区，不与航道点击/压舱长按冲突）
+const THROTTLE = { x:321, y:596, r:27, hit:36 };
 
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d', { alpha:true });
@@ -270,6 +282,8 @@ cv.addEventListener('pointerdown', e => {
     // 划桨 / 瞭望：pointerdown 立即判定（DESIGN §1.1）
     rec.state='TAP';
     tapQueue.push({ x:p.x, side: p.x<187?'L':'R' });
+  } else if (G.state==='playing' && Math.hypot(p.x-THROTTLE.x, p.y-THROTTLE.y) <= THROTTLE.hit){
+    rec.state='THROTTLE';
   }
 }, { passive:true });
 
@@ -289,7 +303,7 @@ function endPointer(e){
   const rec = pointers.get(e.pointerId); if (!rec) return;
   const held = performance.now()-rec.t0;
   // 按住 ≥250ms 即视为"长按"（此时 state 已转 BALLAST，故不能再要求 PENDING）
-  if (held>=TUNE.ballast.holdT*1000) holdQueue.push({ ms:held });
+  if (rec.state!=='THROTTLE' && held>=TUNE.ballast.holdT*1000) holdQueue.push({ ms:held });
   pointers.delete(e.pointerId);
 }
 cv.addEventListener('pointerup', endPointer, { passive:true });
@@ -298,8 +312,14 @@ cv.addEventListener('pointercancel', endPointer, { passive:true });
 addEventListener('keydown', e => {
   if (e.code==='Space'){ keySpace=true; ensureAudio();
     if (G.state==='title'||G.state==='result') startRun(); }
+  if (e.code==='KeyW'||e.code==='ArrowUp'||e.code==='ShiftLeft'||e.code==='ShiftRight'){
+    keyThrottle=true; e.preventDefault();
+  }
 });
-addEventListener('keyup', e => { if (e.code==='Space') keySpace=false; });
+addEventListener('keyup', e => {
+  if (e.code==='Space') keySpace=false;
+  if (e.code==='KeyW'||e.code==='ArrowUp'||e.code==='ShiftLeft'||e.code==='ShiftRight') keyThrottle=false;
+});
 
 function inputStep(dt){
   // 压舱：PENDING 持续 250ms → BALLAST（在固定步长内判定，避免 setTimeout 漂移）
@@ -312,6 +332,9 @@ function inputStep(dt){
   }
   G.ballast = G.pinBallast || (G.dbgBallastUntil > G.time) ||
               [...pointers.values()].some(r=>r.state==='BALLAST');
+  // 加速：键盘 / 踏板按住 / 调试钩子
+  G.throttle = !!(keyThrottle || G.dbgThrottle ||
+                  [...pointers.values()].some(r=>r.state==='THROTTLE'));
   // 掌舵
   let dxSum=0; for (const d of steerEvents) dxSum+=d; steerEvents.length=0;
   if (dxSum){
@@ -378,9 +401,10 @@ const G = {
   water:100, hull:5, cargo:0, trust:saved.trust.slice(), best:saved.best, runs:saved.runs,
   ship:{ x:187, roll:0, pitch:0 },
   ballast:false, dbgBallastUntil:0, holdPulse:0, pinBallast:false, drainT:0,
+  throttle:false, dbgThrottle:false, sprayT:0,
   wavePhase:0, waveH:20, beatPhase:0, beatPulse:0,
   windSide:'L', windT:0, dryTimer:0, lowBeat:0,
-  reefTimer:0, lightTimer:0, lastReefX:187,
+  spawnS:TUNE.reef.firstS, decorS:30, lightTimer:0, lastReefX:99,
   hint:0, hintDone:false, warnPulse:0,
   flash:0, shake:0, lookSide:null, lookT:0, lookHits:0, lookMiss:0, lightning:0,
   segBlend:1, segFrom:0, segTo:0,
@@ -394,8 +418,11 @@ function resetWorld(){
   for (const p of parts) p.alive=false;
   for (const p of reefs) p.alive=false;
   for (const p of lights) p.alive=false;
-  G.reefTimer=0; G.lightTimer=0; G.lastReefX=187;
+  G.spawnS = G.dist + TUNE.reef.firstS;
+  G.decorS = G.dist + 30;
+  G.lightTimer=0; G.lastReefX=99;
   G.ballast=false; G.dbgBallastUntil=0; G.holdPulse=0; G.drainT=0;
+  G.throttle=false; G.dbgThrottle=false; G.sprayT=0;
   G.wavePhase=0; G.beatPhase=0; G.dryTimer=0;
   G.windSide='L'; G.windT=0; G.lookT=0;
 }
@@ -405,7 +432,7 @@ function startRun(){
   G.speed=TUNE.speed.base; G.water=100; G.hull=5; G.cargo=0;
   G.trust=[TUNE.trust.init,TUNE.trust.init,TUNE.trust.init];
   G.ship.x=187; G.ship.roll=0; G.ship.pitch=0;
-  G.hint=3; G.hintDone=false; G.result=''; G.portIdx=-1;
+  G.hint=3; G.hintDone=false; G.firstReefDone=false; G.result=''; G.portIdx=-1;
   G.flash=0; G.shake=0; G.lookHits=0; G.lookMiss=0;
   G.segBlend=1; G.segFrom=0; G.segTo=0; G.lighthouse=0;
   resetWorld();
@@ -449,7 +476,9 @@ function tapLane(x, side){
     else if (err<=winG){ gain=TUNE.paddle.gainG; grade='good'; }
     else { gain=-TUNE.paddle.penalty; grade='miss'; }
     if (G.trust[1]===3) gain*=1.15;
-    G.speed = clamp(G.speed+gain, TUNE.speed.min, TUNE.speed.max);
+    // 桨只能把船推到巡航上限 12；18 是加速踏板的空间，避免完美连桨绕过踏板决策
+    const cap = G.speed > TUNE.speed.cruise ? TUNE.speed.max : TUNE.speed.cruise;
+    G.speed = clamp(G.speed+gain, TUNE.speed.min, cap);
     G.water -= TUNE.res.waterPaddle * (G.trust[2]===3?0.8:(G.trust[2]===0?1.2:1));
     G.beatPulse=1;
     if (grade==='perfect') sfx('perfect'); else if (grade==='good') sfx('good');
@@ -460,8 +489,16 @@ function tapLane(x, side){
 
 function stepMech(dt){
   const seg=G.seg, storm = seg===4;
-  // 速度自然衰减（不划桨）
-  G.speed = clamp(G.speed - TUNE.speed.decay*dt, TUNE.speed.min, TUNE.speed.max);
+  // 推进：按住加速踏板推速并耗淡水；松开自然衰减，超过巡航速度另有阻力回落到 12
+  const boosting = G.throttle && G.water>0;
+  if (boosting){
+    G.speed = Math.min(TUNE.speed.max, G.speed + TUNE.speed.accel*dt);
+    G.water = Math.max(0, G.water - TUNE.speed.boostCost*dt);
+  } else {
+    G.speed = Math.max(TUNE.speed.min, G.speed - TUNE.speed.decay*dt);
+    if (G.speed > TUNE.speed.cruise)
+      G.speed = Math.max(TUNE.speed.cruise, G.speed - TUNE.speed.drag*dt);
+  }
   // 船头角 = 基础摇摆 + 浪影响 − 压舱补偿（压舱抬船头，抵消浪带来的下沉）
   let pitchBase = Math.sin(G.time*1.7)*6*D2R;
   const wavePeriod = TUNE.ballast.waveT;
@@ -484,6 +521,19 @@ function stepMech(dt){
       }
     }
   } else G.drainT = 0;
+  // 船首碎浪：速度越高越密、越远。加速是否生效必须一眼看出来，否则踏板没有存在感
+  if (G.speed > 9.4 && G.water > 0){
+    G.sprayT -= dt;
+    if (G.sprayT <= 0){
+      G.sprayT = 0.055;
+      const k = clamp((G.speed-9.4)/8.6, 0, 1);
+      for (const s of [-1,1]){
+        spawn(parts, { x:G.ship.x + s*rnd(10,16), y:rnd(506,518),
+          vx:s*rnd(26,74), vy:-rnd(26,72)*(0.6+k),
+          life:0.55, max:0.55, color:'#D8ECFA', size:rnd(1.2,2.6), grav:340 });
+      }
+    }
+  }
   G.lookT = Math.max(0, G.lookT - dt);
   // 进水判定：浪峰时刻船头角 < −8°
   if ((seg===2||seg===4) && waveSin>0.93){
@@ -507,7 +557,9 @@ function stepMech(dt){
   if (G.holdPulse>=TUNE.lookout.holdT && seg>=3){
     for (const L of lights) if (L.alive && L.lit && !L.salvaged){
       L.salvaged=true; G.cargo=Math.min(TUNE.res.cargo,G.cargo+1);
-      burst(L.x,L.y,8,C.lamp,100,0.7,100); sfx('port'); break;
+      const p = lightScreen(L);
+      if (p) burst(p.x,p.y,8,C.lamp,100,0.7,100);
+      sfx('port'); break;
     }
   }
   G.holdPulse=0;
@@ -553,28 +605,52 @@ function stepWorld(dt){
   }
 }
 
+function reefHash(s,k){ return h3([s*0.731+3.1, k*1.317, 8.41]); }
+
 function stepReefs(dt,seg,storm){
-  if (seg===0 || seg>=1){ // S1 起就有礁石（S5 加密）
-    const t=clamp(G.dist/400,0,1);
-    let gap=lerp(TUNE.reef.gap[0],TUNE.reef.gap[1],t);
-    if (storm) gap/=TUNE.storm.gapMul;
-    G.reefTimer-=dt;
-    if (G.reefTimer<=0){
-      G.reefTimer=gap*rnd(0.85,1.15);
-      const w=rnd(TUNE.reef.w[0],TUNE.reef.w[1])*(storm?TUNE.storm.reefMul:1);
-      let x=rnd(24+w/2,351-w/2);
-      if (Math.abs(x-G.lastReefX)<TUNE.reef.minGap) x=clamp(G.lastReefX+(x>G.lastReefX?1:-1)*TUNE.reef.minGap,24+w/2,351-w/2);
-      G.lastReefX=x;
-      spawn(reefs,{ x,y:48,w,h:rnd(28,44),fall:lerp(TUNE.reef.fall[0],TUNE.reef.fall[1],t),
-        first:G.hint>0&&!G.hintDone });
+  // 礁石是静止在海里的山：先生成到"船前方 150 m"的世界站位上，
+  // 船前进时由透视自然变大、逼到眼前——不再有"石头飞向船"的假运动。
+  // 前方保留的"在场景里的礁石"长度：按速度折算，慢时不必囤 140 m 的石头占满对象池
+  const lead = clamp(G.speed*TUNE.reef.timeGap[0]*9, 70, TUNE.reef.spawnLead);
+  let guard=0;
+  while (G.spawnS < G.dist + lead && guard++ < 14){
+    const s=G.spawnS;
+    const t=clamp(s/1200,0,1);
+    const timeGap=lerp(TUNE.reef.timeGap[0],TUNE.reef.timeGap[1],t)*(storm?0.72:1);
+    const gap=Math.max(7, G.speed*timeGap*lerp(TUNE.reef.gapJit[0],TUNE.reef.gapJit[1],reefHash(s,6)));
+    G.spawnS = s + gap;
+    const alt = (Math.floor(s/9)%2===0)?-1:1;
+    const side = reefHash(s,1)<0.24 ? -alt : alt;
+    const hw=lerp(TUNE.reef.hw[0],TUNE.reef.hw[1],reefHash(s,2));
+    let X=side*lerp(TUNE.reef.minX,TUNE.reef.maxX,reefHash(s,3));
+    if (Math.abs(X-G.lastReefX)<TUNE.reef.minGap){
+      X=clamp(G.lastReefX+(X>G.lastReefX?1:-1)*TUNE.reef.minGap,-TUNE.reef.maxX-0.4,TUNE.reef.maxX+0.4);
     }
+    G.lastReefX=X;
+    const first = G.hint>0 && !G.hintDone && !G.firstReefDone;
+    if (first) G.firstReefDone=true;
+    spawn(reefs,{ s, X, hw, hgt:lerp(TUNE.reef.hgt[0],TUNE.reef.hgt[1],reefHash(s,4)),
+      yaw:reefHash(s,5)*TAU, mesh:(s*13|0)%3, decor:false, passed:false, first });
   }
+  // 两侧远山：不参与碰撞，只提供"船在向前走"的视差参照与"大山"的体量感
+  guard=0;
+  while (G.decorS < G.dist + lead + 30 && guard++ < 8){
+    const s=G.decorS;
+    G.decorS = s + lerp(TUNE.reef.decorGap[0],TUNE.reef.decorGap[1],reefHash(s,11));
+    const side=reefHash(s,12)<0.5?-1:1;
+    const hw=lerp(TUNE.reef.decorHW[0],TUNE.reef.decorHW[1],reefHash(s,13));
+    const X=side*(5.2 + hw*1.9 + reefHash(s,14)*5.5);
+    spawn(reefs,{ s, X, hw, hgt:lerp(TUNE.reef.decorH[0],TUNE.reef.decorH[1],reefHash(s,15)),
+      yaw:reefHash(s,16)*TAU, mesh:3, decor:true, passed:true, first:false });
+  }
+  const shipX = pxToX(G.ship.x);
   for (const R of reefs) if (R.alive){
-    R.y += R.fall*dt;
-    if (R.y>690){ R.alive=false; continue; }
-    // 碰撞：船 y≈520
-    if (R.y+10>500 && R.y-10<540 && Math.abs(R.x-G.ship.x)<R.w/2+16){
-      damage('撞礁'); R.alive=false;
+    const rel=R.s-G.dist;
+    if (rel < -7){ R.alive=false; continue; }
+    // 碰撞只发生在礁石与船同一站位的一瞬：此后它已在船尾，不再构成威胁
+    if (!R.decor && !R.passed && rel<=0){
+      R.passed=true;
+      if (Math.abs(R.X-shipX) < R.hw+0.45) damage('撞礁');
     }
   }
 }
@@ -583,23 +659,22 @@ function stepLights(dt,seg,storm){
   if (seg>=3){
     G.windT-=dt;
     if (G.windT<=0){ G.windT=TUNE.lookout.windT*(storm?0.8:1); G.windSide=srand()<0.5?'L':'R'; }
-    let gap=rnd(TUNE.lookout.gap[0],TUNE.lookout.gap[1]);
-    if (storm) gap*=TUNE.storm.lookMul;
     G.lightTimer-=dt;
     if (G.lightTimer<=0){
-      G.lightTimer=gap;
+      const lead=clamp(G.speed*2.2,18,46);
+      G.lightTimer=rnd(TUNE.lookout.gap[0],TUNE.lookout.gap[1])*(storm?TUNE.storm.lookMul:1);
       const side=G.windSide;
-      const x=side==='L'?rnd(40,170):rnd(205,335);
-      spawn(lights,{ x,y:rnd(90,300),side,life:TUNE.lookout.life,max:TUNE.lookout.life,
-        lit:false,salvaged:false,phase:rnd(0,TAU) });
+      const X=side==='L'?-rnd(0.8,3.0):rnd(0.8,3.0);
+      spawn(lights,{ s:G.dist+lead, X, side, lit:false, salvaged:false, phase:rnd(0,TAU), passed:false });
     }
   }
   for (const L of lights) if (L.alive){
-    L.life-=dt;
-    if (L.life<=0){
+    const rel=L.s-G.dist;
+    if (!L.passed && rel<=0){
+      L.passed=true;
       if (!L.lit) damage('漏光');
       L.alive=false;
-    }
+    } else if (rel<-4) L.alive=false;
   }
 }
 
@@ -698,6 +773,30 @@ function drawShip(x,y){
   ctx.restore();
 }
 
+function drawThrottle(){
+  const {x,y,r} = THROTTLE;
+  const on = G.throttle && G.water>0;
+  const k = clamp((G.speed-TUNE.speed.min)/(TUNE.speed.max-TUNE.speed.min),0,1);
+  ctx.fillStyle = rgba('#050A14', on?0.58:0.38);
+  ctx.beginPath(); ctx.arc(x,y,r+7,0,TAU); ctx.fill();
+  ctx.strokeStyle = rgba(C.moon, on?0.52:0.20); ctx.lineWidth=1.4;
+  ctx.beginPath(); ctx.arc(x,y,r+7,0,TAU); ctx.stroke();
+  // 速度弧：占满一圈即到 18 m/s 上限
+  ctx.strokeStyle = rgba(on?C.lamp:C.moon, 0.30+0.50*k);
+  ctx.lineWidth = 2.4;
+  if (k>0.01){ ctx.beginPath(); ctx.arc(x,y,r+2,-Math.PI/2,-Math.PI/2+TAU*k); ctx.stroke(); }
+  // 上箭头
+  ctx.fillStyle = rgba(on?C.lamp:C.moon, on?0.95:0.60);
+  ctx.beginPath();
+  ctx.moveTo(x,y-9); ctx.lineTo(x+7,y+3); ctx.lineTo(x+2.6,y+3);
+  ctx.lineTo(x+2.6,y+9); ctx.lineTo(x-2.6,y+9); ctx.lineTo(x-2.6,y+3); ctx.lineTo(x-7,y+3);
+  ctx.closePath(); ctx.fill();
+  ctx.font='9px "PingFang SC", sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle = rgba(C.moon, on?0.78:0.42);
+  ctx.fillText('加速', x, y+22);
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+}
+
 function drawHUD(){
   const a=clamp(G.water/waterMax(),0,1);
   // 淡水条 80×8 @ (16,16)
@@ -717,9 +816,12 @@ function drawHUD(){
     else { ctx.strokeStyle=rgba('#FFFFFF',0.35); ctx.lineWidth=1; ctx.strokeRect(x+0.5,16.5,5,5); }
   }
   // 距离 + 海域名（右下）
+  ctx.fillStyle=rgba(C.moon,0.55);
+  ctx.font='10px ui-monospace, "SF Mono", monospace';
+  ctx.textAlign='right'; ctx.textBaseline='bottom';
+  ctx.fillText(`${G.speed.toFixed(1)} m/s`, 359, 646);
   ctx.fillStyle=rgba(C.moon,0.9);
   ctx.font='11px ui-monospace, "SF Mono", monospace';
-  ctx.textAlign='right'; ctx.textBaseline='bottom';
   ctx.fillText(`${Math.round(G.dist)}m · ${SEGS[G.seg].name}`, 359, 659);
   ctx.textAlign='left';
 }
@@ -775,35 +877,58 @@ function drawFog(){
   ctx.restore();
 }
 
+// 回退层的近似透视：没有真实相机，就把"距离"映射成从远处海面到船边的一条曲线
+function fallbackY(D){ return 300 + 256*Math.pow(clamp(SHIP_D/D,0,1),0.6); }
+function lightScreen(L){
+  const D = SHIP_D + (L.s - G.dist);
+  if (D < 1.5 || D > 160) return null;
+  if (!GL_OK) return { x: 187 + (L.X/HALF_W)*187, y: fallbackY(D), r: clamp(150/D,1.2,9)*1.6 };
+  const p = waterToScreen(L.X, CAM.back - D);
+  if (!p || p.y < 96) return null;
+  return { x:p.x, y:p.y, r:clamp(150/D, 1.2, 9) };
+}
 function drawLights(){
   for (const L of lights) if (L.alive){
-    const s=1+0.15*Math.sin(G.time*4+L.phase);
-    const col=L.lit?C.safe:C.lamp;
-    ctx.fillStyle=rgba(col,L.lit?0.25:0.18);
-    ctx.beginPath(); ctx.arc(L.x,L.y,12*s,0,TAU); ctx.fill();
+    const p = lightScreen(L); if (!p) continue;
+    const s = 1+0.15*Math.sin(G.time*4+L.phase);
+    const col = L.lit ? C.safe : C.lamp;
+    // 光晕用径向渐变：硬边的半透明圆盘看起来像贴在屏幕上的贴纸
+    const g = ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r*3.2*s);
+    g.addColorStop(0, rgba(col,0.40));
+    g.addColorStop(0.32, rgba(col,0.15));
+    g.addColorStop(1, rgba(col,0));
+    ctx.fillStyle=g;
+    ctx.beginPath(); ctx.arc(p.x,p.y,p.r*3.2*s,0,TAU); ctx.fill();
+    // 水面倒影：一条向下衰减的竖光，把光点"锚"在水面上
+    const rg = ctx.createLinearGradient(0,p.y,0,p.y+p.r*4.5);
+    rg.addColorStop(0, rgba(col,0.26)); rg.addColorStop(1, rgba(col,0));
+    ctx.fillStyle=rg;
+    ctx.fillRect(p.x-p.r*0.85, p.y, p.r*1.7, p.r*4.5);
     ctx.fillStyle=col;
-    ctx.beginPath(); ctx.arc(L.x,L.y,3.5*s,0,TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(p.x,p.y,p.r*0.5*s,0,TAU); ctx.fill();
     // 受风侧拖尾（信任 3 老舵手提前高亮）
-    const early = G.trust[0]===3 ? 0.3 : 0;
-    if (!L.lit && (L.max-L.life)<(0.2+early)){
+    const early = G.trust[0]===3 ? 10 : 0;
+    if (!L.lit && (L.s-G.dist) < 18+early){
       ctx.strokeStyle=rgba(col,0.4); ctx.lineWidth=1;
-      ctx.beginPath(); ctx.moveTo(L.x+(G.windSide==='L'?-14:14),L.y); ctx.lineTo(L.x,L.y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x+(G.windSide==='L'?-14:14),p.y); ctx.lineTo(p.x,p.y); ctx.stroke();
     }
   }
 }
 
 function drawHint(){
   if (G.hint<=0 || G.hintDone) return;
-  const a=clamp(G.hint,0,1)*0.5*(0.7+0.3*Math.sin(G.time*5));
-  ctx.strokeStyle=`rgba(200,216,232,${a})`; ctx.lineWidth=2;
-  if (G.seg===0){
-    ctx.font='20px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
-    ctx.fillStyle=`rgba(200,216,232,${a})`;
-    ctx.fillText('◀  ▶',187,300); ctx.textAlign='left';
-  } else if (G.seg===2){
-    ctx.fillRect(150,610,74,6);
-  } else if (G.seg===3){
+  const a=clamp(G.hint,0,1)*(0.78+0.22*Math.sin(G.time*5));
+  if (G.seg===0 || G.seg===3){
+    ctx.font='22px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    // 深色描边：夕阳/月光下的海面都是高频高亮，纯半透明字完全读不出来
+    ctx.lineWidth=4; ctx.strokeStyle=`rgba(5,10,20,${0.75*a})`;
+    ctx.strokeText('◀  ▶',187,300);
+    ctx.fillStyle=`rgba(232,242,252,${0.95*a})`;
     ctx.fillText('◀  ▶',187,300);
+    ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+  } else if (G.seg===2){
+    ctx.fillStyle=`rgba(200,216,232,${0.7*a})`;
+    ctx.fillRect(150,610,74,6);
   }
 }
 
@@ -900,6 +1025,15 @@ function waterToScreen(X, z){
   return { x:(ndcX+1)/2*375, y:(1-ndcY)/2*667 };
 }
 
+/* 世界尺度锚点：船所在那一行的水面就是逻辑层 375×667 的对应平面。
+   SHIP_D = 船在相机前方的水平距离（m），HALF_W = 该行水面的半宽（m）。
+   礁石/光点都存世界坐标（米），投影与碰撞都用同一套换算。 */
+const SHIP_ROW = 522;
+const SHIP_PLANE = screenToWater(187, SHIP_ROW);
+const SHIP_D = SHIP_PLANE.D;
+const HALF_W = SHIP_PLANE.depth*TAN_X;
+function pxToX(px){ return ((px/375)*2-1)*HALF_W; }
+
 function m4persp(fovy, aspect, near, far){
   const f=1/Math.tan(fovy/2), nf=1/(near-far), m=new Float32Array(16);
   m[0]=f/aspect; m[5]=f; m[10]=(far+near)*nf; m[11]=-1; m[14]=2*far*near*nf;
@@ -921,19 +1055,20 @@ function m4lookAt(ex,ey,ez, cx,cy,cz){
   m[15]=1;
   return m;
 }
-/* R = Ry · Rx · Rz，列主序 */
-function m4model(px,py,pz, rx,ry,rz, s){
-  const cx=Math.cos(rx),sx=Math.sin(rx),cy=Math.cos(ry),sy=Math.sin(ry),cz=Math.cos(rz),sz=Math.sin(rz);
-  const r00=cy*cz+sy*sx*sz, r01=-cy*sz+sy*sx*cz, r02=sy*cx;
-  const r10=cx*sz,          r11=cx*cz,           r12=-sx;
-  const r20=-sy*cz+cy*sx*sz,r21=sy*sz+cy*sx*cz,  r22=cy*cx;
+/* R = Ry · Rx · Rz，列主序；sx/sy/sz 允许非均匀缩放（海山要"高而窄"） */
+function m4modelS(px,py,pz, rx,ry,rz, sx,sy,sz){
+  const cx=Math.cos(rx),sxr=Math.sin(rx),cy=Math.cos(ry),syr=Math.sin(ry),cz=Math.cos(rz),szr=Math.sin(rz);
+  const r00=cy*cz+syr*sxr*szr, r01=-cy*szr+syr*sxr*cz, r02=syr*cx;
+  const r10=cx*szr,            r11=cx*cz,             r12=-sxr;
+  const r20=-syr*cz+cy*sxr*szr,r21=syr*szr+cy*sxr*cz, r22=cy*cx;
   const m=new Float32Array(16);
-  m[0]=r00*s; m[1]=r10*s; m[2]=r20*s; m[3]=0;
-  m[4]=r01*s; m[5]=r11*s; m[6]=r21*s; m[7]=0;
-  m[8]=r02*s; m[9]=r12*s; m[10]=r22*s; m[11]=0;
+  m[0]=r00*sx; m[1]=r10*sx; m[2]=r20*sx; m[3]=0;
+  m[4]=r01*sy; m[5]=r11*sy; m[6]=r21*sy; m[7]=0;
+  m[8]=r02*sz; m[9]=r12*sz; m[10]=r22*sz; m[11]=0;
   m[12]=px; m[13]=py; m[14]=pz; m[15]=1;
   return m;
 }
+function m4model(px,py,pz, rx,ry,rz, s){ return m4modelS(px,py,pz, rx,ry,rz, s,s,s); }
 function rgb01(hex){ const c=hex2rgb(hex); return [c[0]/255,c[1]/255,c[2]/255]; }
 function mix01(a,b,t){ return [lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t)]; }
 
@@ -1049,11 +1184,13 @@ precision highp float;
 layout(location=0) in vec2 aGrid;
 uniform mat4 uProj,uView;
 uniform vec4 uWave[5];
-uniform float uTime,uAmp;
+uniform float uTime,uAmp,uScroll;
 out vec3 vW; out vec3 vN; out float vCrest; out vec2 vP;
 void main(){
   vec3 p=vec3(aGrid.x,0.0,aGrid.y);
-  vec2 p0=p.xz;
+  // 波场采样点随航程前移，浪纹因此整体向相机方向掠过，等价于船在水面上真正向前行驶；
+  // 网格本身仍是相机空间的固定视锥梯形，不用重建。
+  vec2 p0=vec2(p.x, p.z-uScroll);
   vec3 disp=vec3(0.0);
   vec3 tang=vec3(1.0,0.0,0.0), bino=vec3(0.0,0.0,1.0);
   float crest=0.0;
@@ -1080,7 +1217,7 @@ const FS_OCEAN = `#version 300 es
 precision highp float;
 in vec3 vW; in vec3 vN; in float vCrest; in vec2 vP;
 uniform vec3 uCamPos,uWater,uHorizon,uZenith,uSunDir,uSunCol,uFogCol,uShipPos;
-uniform float uHaze,uFogFar,uTime,uLightning,uGlitter,uFoam;
+uniform float uHaze,uFogFar,uTime,uLightning,uGlitter,uFoam,uSpeed;
 out vec4 o;
 float h21(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
@@ -1105,8 +1242,8 @@ void main(){
   vec2 rel=vW.xz-uShipPos.xz;
   float rr=length(rel);
   float ring=smoothstep(0.72,0.50,rr)*smoothstep(0.16,0.30,rr);
-  float wake=step(0.0,rel.y)*smoothstep(0.52+0.20*rel.y,0.30+0.15*rel.y,abs(rel.x))*exp(-rel.y*0.75);
-  float churn=clamp(ring*0.9+wake*0.6,0.0,1.0)*(0.30+0.70*fn);
+  float wake=step(0.0,rel.y)*smoothstep(0.52+0.20*rel.y,0.30+0.15*rel.y,abs(rel.x))*exp(-rel.y*(0.95-0.45*uSpeed));
+  float churn=clamp(ring*0.9+wake*0.6,0.0,1.0)*(0.30+0.70*fn)*(0.25+0.75*uSpeed);
   col=mix(col,vec3(0.80,0.88,0.96),clamp(foam,0.0,0.7));
   col=mix(col,vec3(0.90,0.95,1.00),churn*0.28);
   float d=length(uCamPos-vW);
@@ -1140,18 +1277,19 @@ void main(){
   float hemi=0.5+0.5*N.y;
   vec3 amb=mix(uAmbSea,uAmbSky,hemi);
   vec3 col=uBase*(amb*0.85+uSunCol*ndl*1.15)+uBase*0.55;
+  col+=vec3(0.050,0.058,0.075)*hemi;         // 环境底色：逆光时也要读得出体块，不能塌成黑洞
   float rim=pow(1.0-max(dot(N,V),0.0),2.4);
   col+=uSunCol*rim*0.30;
-  col+=vec3(0.52,0.66,0.86)*rim*0.40;      // 固定冷色轮廓：风暴近黑时仍可辨
-  col+=vec3(0.85,0.20,0.26)*rim*0.20;      // 危险色描边：障碍在任何海况下都必须读得出
+  col+=vec3(0.52,0.66,0.86)*rim*0.52;      // 固定冷色轮廓：风暴近黑时仍可辨
+  col+=vec3(0.85,0.20,0.26)*rim*0.32;      // 危险色描边：障碍在任何海况下都必须读得出
   float wet=smoothstep(0.22,0.01,vW.y);             // 水线湿痕
   col=mix(col,vec3(0.42,0.52,0.64),wet*0.40);
   float foam=smoothstep(0.05,-0.08,vW.y);           // 浪拍礁石的白沫
   col=mix(col,vec3(0.72,0.80,0.90),foam*0.45);
   float d=length(uCamPos-vW);
   col=mix(col,uFogCol,clamp(1.0-exp(-d*uHaze),0.0,0.95)*0.85);
-  col=mix(col,uFogCol,clamp(1.0-exp(-pow(d/max(uFogFar,1.0),1.7)),0.0,1.0));
-  col+=uLightning*0.15;
+  col=mix(col,uFogCol,clamp(1.0-exp(-pow(d/max(uFogFar,1.0),1.7)),0.0,1.0)*0.82);
+  col+=uLightning*0.32;
   o=vec4(col,1.0);
 }`;
 
@@ -1252,7 +1390,6 @@ function quadMesh(quads){
   return new Float32Array(d);
 }
 function norm3(v){ const l=Math.hypot(v[0],v[1],v[2])||1; return [v[0]/l,v[1]/l,v[2]/l]; }
-function mid3(a,b){ return [(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2]; }
 function h3(p){ const s=Math.sin(p[0]*127.1+p[1]*311.7+p[2]*74.7)*43758.5453; return s-Math.floor(s); }
 
 function buildOcean(){
@@ -1352,31 +1489,62 @@ function buildShip(){
   return quadMesh(Q);
 }
 
-function buildRock(seed){
-  const t=(1+Math.sqrt(5))/2;
-  const V=[[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],
-           [0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]].map(norm3);
-  const F=[[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],
-           [10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],
-           [2,4,11],[6,2,10],[8,6,7],[9,8,1]];
-  const tris=[];
-  for (const f of F){
-    const [a,b,c]=f.map(i=>V[i]);
-    const ab=norm3(mid3(a,b)), bc=norm3(mid3(b,c)), ca=norm3(mid3(c,a));
-    tris.push([a,ab,ca],[ab,b,bc],[ca,bc,c],[ab,bc,ca]);
+/* 海山：一圈圈收窄的径向岩柱，底宽顶尖。高 0–1 归一化，靠非均匀缩放变成
+   4.2–6.8 m 的礁柱或 7–14 m 的远山。径向外形用低频谐波扰动（而不是逐点白噪声），
+   否则相邻顶点的高低差会把山体撕成一根根黑刺。 */
+function stackQuads(seed, mount, ox, oz, rad, hsc, Q){
+  const N=12;
+  const HS = mount ? [0,.14,.30,.50,.70,.86,1] : [0,.18,.38,.58,.76,.90,1];
+  const PS = mount ? [1,.98,.92,.82,.68,.44,.20]  : [1,.96,.88,.74,.55,.32,.13];
+  const lean = (h3([seed,4.2,8.8])-0.5)*(mount?0.18:0.25);
+  const ph1=h3([seed,1.3,2.7])*TAU, ph2=h3([seed,5.1,9.2])*TAU, ph3=h3([seed,7.7,3.3])*TAU;
+  const rf = (a,h) => 1 + (0.13*Math.sin(3*a+ph1) + 0.075*Math.sin(5*a+ph2) + 0.04*Math.sin(2*a+ph3))*(1-0.55*h);
+  const rings=[];
+  for (let i=0;i<HS.length;i++){
+    const h=HS[i], pr=PS[i];
+    const n = pr<=0.001 ? 1 : N;
+    const wob = 1 + (h3([seed,i*2.1,7.4])-0.5)*0.05;
+    const pts=[];
+    for (let j=0;j<n;j++){
+      const a=j/N*TAU;
+      const rr = pr*rf(a,h)*wob*rad;
+      const jy = (i>0 && i<HS.length-1) ? (h3([seed,i*3.3,1.1])-0.5)*0.02 : 0;
+      pts.push([ox+Math.cos(a)*rr + lean*h*h, h*hsc+jy*hsc, oz+Math.sin(a)*rr]);
+    }
+    rings.push(pts);
   }
-  const d=[];
-  for (const tr of tris){
-    const pts=tr.map(p=>{
-      const r=0.52+0.62*h3([p[0]*seed*3.1,p[1]*seed*2.3,p[2]*seed*4.7]);
-      return [p[0]*r, p[1]*r*1.25, p[2]*r];
-    });
-    const u=[pts[1][0]-pts[0][0],pts[1][1]-pts[0][1],pts[1][2]-pts[0][2]];
-    const v=[pts[2][0]-pts[0][0],pts[2][1]-pts[0][1],pts[2][2]-pts[0][2]];
-    let n=norm3([u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]]);
-    for (const p of pts) d.push(p[0],p[1],p[2], n[0],n[1],n[2]);
+  const col=[0.075,0.092,0.118];
+  for (let i=0;i<rings.length-1;i++){
+    const A=rings[i], B=rings[i+1];
+    if (B.length===1){
+      for (let j=0;j<A.length;j++){
+        const a0=A[j], a1=A[(j+1)%A.length];
+        Q.push({p:[a0,a1,B[0]], c:col, ref:[(a0[0]+a1[0])/2-ox,0.25,(a0[2]+a1[2])/2-oz]});
+      }
+    } else {
+      for (let j=0;j<A.length;j++){
+        const k=(j+1)%A.length;
+        const cx=(A[j][0]+A[k][0]+B[j][0]+B[k][0])/4;
+        const cz=(A[j][2]+A[k][2]+B[j][2]+B[k][2])/4;
+        Q.push({p:[A[j],A[k],B[k],B[j]], c:col, ref:[cx-ox,0.2,cz-oz]});
+      }
+    }
   }
-  return new Float32Array(d);
+  // 平顶：山顶是断崖台地而不是针尖，远看才有"山"的体量
+  const top=rings[rings.length-1];
+  if (top.length>1){
+    const cy=HS[HS.length-1]*hsc, cx=ox+lean, topCenter=[cx,cy,oz];
+    for (let j=0;j<top.length;j++){
+      Q.push({p:[top[j],top[(j+1)%top.length],topCenter], c:col, ref:[0,1,0]});
+    }
+  }
+}
+function buildSeaStack(seed, mount){
+  const Q=[];
+  stackQuads(seed, mount, 0, 0, 1, 1, Q);
+  // 远山加一座矮峰：单峰在雾里容易读成一根柱子
+  if (mount) stackQuads(seed+2.7, false, 0.62, 0.18, 0.58, 0.58, Q);
+  return quadMesh(Q);
 }
 
 /* ============================================================
@@ -1403,7 +1571,8 @@ function glInit(){
     const oc = buildOcean();
     M.ocean = mesh(oc.data, [{loc:0,size:2}], oc.idx);
     M.ship  = mesh(buildShip(), [{loc:0,size:3},{loc:1,size:3},{loc:2,size:3},{loc:3,size:1}]);
-    M.rocks = [1.7,3.1,5.3].map(s=>mesh(buildRock(s), [{loc:0,size:3},{loc:1,size:3}]));
+    M.rocks = [1.7,3.1,5.3].map(s=>mesh(buildSeaStack(s,false), [{loc:0,size:3},{loc:1,size:3}]));
+    M.mount = mesh(buildSeaStack(9.7,true), [{loc:0,size:3},{loc:1,size:3}]);
     M.quad  = mesh(new Float32Array([-1,-1, 1,-1, -1,1, 1,-1, 1,1, -1,1]), [{loc:0,size:2}]);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.CULL_FACE);
@@ -1432,7 +1601,7 @@ function palette(){
   const LA=LIGHT[G.segFrom], LB=LIGHT[G.segTo];
   const li = lerp(LA.i, LB.i, t);
   const sd = norm3([lerp(LA.d[0],LB.d[0],t), lerp(LA.d[1],LB.d[1],t), lerp(LA.d[2],LB.d[2],t)]);
-  const fogFar = G.seg>=3 ? (G.seg===4?14:20) : 400;
+  const fogFar = G.seg>=3 ? (G.seg===4?24:34) : 400;
   return {
     horizon: mix01(sky, sea, 0.28),
     zenith:  mix01(sky, [0.015,0.022,0.045], 0.74),
@@ -1488,6 +1657,8 @@ function drawOcean(proj, view, pal){
   P.ocean.use();
   P.ocean.m4('uProj',proj); P.ocean.m4('uView',view);
   P.ocean.f('uTime', G.time); P.ocean.f('uAmp', amp);
+  P.ocean.f('uScroll', G.dist);
+  P.ocean.f('uSpeed', clamp((G.speed-TUNE.speed.min)/(TUNE.speed.cruise-TUNE.speed.min),0,1.35));
   P.ocean.v4a('uWave[0]', waveArr);
   P.ocean.v3a('uCamPos',[0,CAM.h,CAM.back]);
   P.ocean.v3a('uWater', G.seg===4?pal.waterStorm:pal.water);
@@ -1501,8 +1672,8 @@ function drawOcean(proj, view, pal){
   P.ocean.f('uLightning', G.lightning);
   P.ocean.f('uGlitter', pal.glitter);
   P.ocean.f('uFoam', G.seg===4?0.95:(G.seg===3?0.55:0.28));
-  const swp=screenToWater(G.ship.x,522);
-  P.ocean.v3('uShipPos', swp?swp.X:0, 0, 0);
+  const swp=screenToWater(G.ship.x,SHIP_ROW);
+  P.ocean.v3('uShipPos', swp?swp.X:0, 0, swp?swp.z:0);
   gl.bindVertexArray(M.ocean.vao);
   gl.drawElements(gl.TRIANGLES, M.ocean.count, gl.UNSIGNED_SHORT, 0);
 }
@@ -1516,25 +1687,25 @@ function drawRocks(proj, view, pal){
   P.rock.v3a('uFogCol', pal.fog);
   P.rock.f('uHaze', pal.haze); P.rock.f('uFogFar', pal.fogFar);
   P.rock.f('uLightning', G.lightning);
-  P.rock.v3a('uBase',[0.085,0.105,0.135]);
+  P.rock.v3a('uBase',[0.078,0.096,0.122]);
   for (const R of reefs) if (R.alive){
-    const w = screenToWater(R.x, R.y);
-    if (!w || R.y < 122) continue;                       // 地平线以上不画
-    const fade = clamp((R.y-122)/46, 0, 1);
-    if (fade<=0.01) continue;
-    const worldW = R.w * (2*w.depth*TAN_X/375);
-    const s = worldW*0.52;
-    const yaw = h3([R.x*0.01, R.y*0.01, 1.0])*TAU;
-    const m = m4model(w.X, -s*0.42, w.z, 0, yaw, 0, s);
+    const D = SHIP_D + (R.s - G.dist);
+    if (D < 1.0 || D > 215) continue;
+    const fade = clamp((215-D)/40, 0, 1);
+    if (fade<=0.02) continue;
+    const sx = R.decor ? R.hw*1.75 : R.hw;
+    const sz = R.decor ? R.hw*0.85 : R.hw;
+    const m = m4modelS(R.X, -0.35, CAM.back-D, 0, R.yaw, 0, sx, R.hgt, sz);
+    const mesh = R.decor ? M.mount : M.rocks[(R.mesh|0)%3];
     P.rock.m4('uModel', m);
     P.rock.f('uHaze', pal.haze + (1-fade)*0.12);        // 远处淡入雾里
-    gl.bindVertexArray(M.rocks[(R.x*7|0)%3].vao);
-    gl.drawArrays(gl.TRIANGLES, 0, M.rocks[(R.x*7|0)%3].count || 0);
+    gl.bindVertexArray(mesh.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
   }
 }
 
 function drawShip3D(proj, view, pal){
-  const w = screenToWater(G.ship.x, 522);
+  const w = screenToWater(G.ship.x, SHIP_ROW);
   if (!w) return;
   const bob = Math.sin(G.wavePhase*1.4)*0.10*G.waveH/60;
   const S = 0.72;
@@ -1650,6 +1821,7 @@ function renderUI(){
   drawLights();
   if (playingUI){ drawLookBeam(); drawBeat(); drawWind(); drawHint(); }
   drawVignette();
+  if (G.state==='playing') drawThrottle();
   if (playingUI) drawHUD();
   if (G.flash>0){ ctx.fillStyle=rgba(C.danger,0.12*G.flash); ctx.fillRect(0,0,375,667); }
   if (G.state==='title') drawTitle();
@@ -1716,14 +1888,29 @@ function render2D(){
   ctx.strokeStyle=rgba(C.moon,0.10); ctx.lineWidth=1;
   ctx.beginPath(); ctx.moveTo(0,400); ctx.lineTo(375,400); ctx.stroke();
 
-  // 礁石
+  // 礁石 / 海山（回退层用近似透视：越近越大、越低）
   for (const R of reefs) if (R.alive){
-    ctx.fillStyle='#0A1018'; ctx.strokeStyle=R.first?rgba('#FFFFFF',0.8):rgba(C.danger,0.45);
-    ctx.lineWidth=R.first?1.6:1;
+    const D = SHIP_D + (R.s - G.dist);
+    if (D < 2 || D > 190) continue;
+    const x = 187 + (R.X/HALF_W)*187;
+    const y = fallbackY(D);
+    const sc = 480/D;
+    const w = Math.min(R.hw*2*sc*(R.decor?1.6:1), 260);
+    const h = Math.min(R.hgt*sc, 250);
+    if (x+w/2 < -40 || x-w/2 > 415 || y>610) continue;
+    ctx.fillStyle='#0B1522';
+    ctx.strokeStyle = (!R.decor && R.first) ? rgba('#FFFFFF',0.7) : rgba('#7E93A8',0.35);
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(R.x-R.w/2,R.y+8); ctx.lineTo(R.x-R.w*0.25,R.y-12);
-    ctx.lineTo(R.x+R.w*0.2,R.y-8); ctx.lineTo(R.x+R.w/2,R.y+10); ctx.closePath();
+    ctx.moveTo(x-w/2,y);
+    ctx.lineTo(x-w*0.26,y-h*0.86);
+    ctx.lineTo(x+w*0.02,y-h);
+    ctx.lineTo(x+w*0.28,y-h*0.72);
+    ctx.lineTo(x+w/2,y);
+    ctx.closePath();
     ctx.fill(); ctx.stroke();
+    ctx.strokeStyle=rgba('#9FC0D8',0.45); ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(x-w*0.55,y+1); ctx.lineTo(x+w*0.55,y+1); ctx.stroke();
   }
 
   drawBeat();
@@ -1751,6 +1938,7 @@ function render2D(){
   drawShip(G.ship.x,520);
   drawHint();
   drawVignette();
+  if (G.state==='playing') drawThrottle();
   drawHUD();
 
   // 撞礁红闪
@@ -1824,7 +2012,7 @@ window.__DBG = {
       lights:lights.filter(l=>l.alive).length,
       parts:parts.filter(p=>p.alive).length,
       windSide:G.windSide, dryTimer:G.dryTimer, time:G.time,
-      result:G.result, best:G.best
+      result:G.result, best:G.best, throttle:G.throttle
     };
   },
   reset(){ G.state='title'; G.dist=0; G.seg=0; G.water=100; G.hull=5; G.cargo=0;
@@ -1847,10 +2035,14 @@ window.__DBG = {
   pinBallast(v){ G.pinBallast=!!v; },
   injectSteer(dx){ G.ship.x=clamp(G.ship.x+dx*TUNE.steer.gain,TUNE.steer.xMin,TUNE.steer.xMax); },
   tick(sec){ let t=0; while (t<sec){ step(STEP); t+=STEP; } },
-  spawnLight(side){ return spawn(lights,{ x:side==='L'?100:275,y:180,side,
-    life:5,max:5,lit:false,salvaged:false,phase:0 }); },
+  spawnLight(side){ return spawn(lights,{ s:G.dist+30, X:side==='L'?-1.6:1.6, side,
+    lit:false,salvaged:false,phase:0,passed:false }); },
   clearEnt(){ for (const p of parts) p.alive=false; for (const r of reefs) r.alive=false;
     for (const l of lights) l.alive=false; G.lightning=0; G.flash=0; },
+  reefInfo(){ return reefs.filter(r=>r.alive).map(r=>({s:+r.s.toFixed(2), X:+r.X.toFixed(2),
+    hw:+r.hw.toFixed(2), hgt:+r.hgt.toFixed(2), decor:!!r.decor, passed:!!r.passed})); },
+  lightInfo(){ return lights.filter(l=>l.alive).map(l=>({s:+l.s.toFixed(2), X:+l.X.toFixed(2), side:l.side, lit:!!l.lit})); },
+  throttle(v){ G.dbgThrottle=!!v; inputStep(STEP); },
   mute(v){ muted=!!v; },
   seed(n){ _seed = (n>>>0) || 1; },
   freeze(t){ G.time=t; G.paused=true; }

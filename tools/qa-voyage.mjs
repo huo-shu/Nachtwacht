@@ -42,11 +42,28 @@ try {
   log(Math.abs(s1.speed-s0.speed)<1e-6, 'V1 0m 只有掌舵有效（tap 不改速度）', `${s0.speed}->${s1.speed}`);
   await ev('__DBG.pause(false)');
 
-  await ev('__DBG.reset(); __DBG.setDist(500); __DBG.setRes({water:100,hull:5,cargo:0});');
+  await ev('__DBG.reset(); __DBG.setDist(320); __DBG.setRes({water:100,hull:5,cargo:0});');
   s0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
   await ev('__DBG.injectTap("C"); __DBG.tick(1)');
   s1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
-  log(Math.abs(s1.speed-s0.speed)>1e-6, 'V2 400m 解锁划桨（tap 改速度）', `${s0.speed.toFixed(2)}->${s1.speed.toFixed(2)}`);
+  log(Math.abs(s1.speed-s0.speed)>1e-6, 'V2 300m 解锁划桨（tap 改速度）', `${s0.speed.toFixed(2)}->${s1.speed.toFixed(2)}`);
+
+  // V2b 加速踏板：按住 1s 越过巡航 12 m/s，并消耗淡水
+  await ev('__DBG.reset(); __DBG.setDist(500); __DBG.setRes({water:100,hull:999}); __DBG.setSpeed(8); __DBG.throttle(true); __DBG.tick(1)');
+  const acc = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.throttle(false)');
+  log(acc.speed>12 && acc.water<100, 'V2b 按住加速越过巡航速度并耗水', `speed=${acc.speed.toFixed(2)} water=${acc.water.toFixed(1)}`);
+
+  // V2c 礁石是世界固定站位：船前进 1 s，礁石站位不变、相对距离按航程缩小
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.setDist(320); __DBG.setRes({hull:999,water:100}); __DBG.tick(0.1)');
+  const r0 = JSON.parse(await ev('JSON.stringify(__DBG.reefInfo())')).filter(r=>!r.decor)[0];
+  const d0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).dist;
+  await ev('__DBG.tick(1)');
+  const r1 = JSON.parse(await ev('JSON.stringify(__DBG.reefInfo())')).find(r=>Math.abs(r.s-r0.s)<1e-6);
+  const d1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).dist;
+  log(!!r1 && (r1.s-d1) < (r0.s-d0)-3,
+    'V2c 礁石固定在世界坐标，船向前推进', `s=${r0.s} rel ${(r0.s-d0).toFixed(1)}->${(r1?r1.s-d1:NaN).toFixed(1)}`);
+  await ev('__DBG.pause(false)');
 
   await ev('__DBG.reset(); __DBG.setDist(1200); __DBG.setRes({water:100,hull:5});');
   s0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));

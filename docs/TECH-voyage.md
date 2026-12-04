@@ -393,7 +393,7 @@ window.__DBG = {
 | 断言 | 判据 |
 |---|---|
 | 0 m 只有掌舵有效 | `setDist(100)` 后 `injectTap()` 不改变 `speed` |
-| 400 m 解锁划桨 | `setDist(500)` 后 `injectTap()` 改变 `speed` |
+| 300 m 解锁划桨 | `setDist(500)` 后 `injectTap()` 改变 `speed` |
 | 1100 m 解锁压舱 | `setDist(1200)` 后 `injectHold(300)` 改变 `pitch` |
 | 1900 m 解锁瞭望 | `setDist(2000)` 后左右 `injectTap` 分别命中对应侧 |
 | 淡水归零 30 s 失败 | `water=0` 后 30 s 内 `state==='result'` |
