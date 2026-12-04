@@ -176,6 +176,18 @@ try {
   log(lk.lookHits===1 && lk.crates===1, 'V17 点亮光点生成货箱', `hits=${lk.lookHits} crates=${lk.crates}`);
   await ev('__DBG.pause(false)');
 
+  // V18 六种海山在正式场景随机混用：障碍与远山都要能出到 5 种以上
+  await ev('__DBG.reset(); __DBG.start(); __DBG.guideSkip(); __DBG.guideOn(false); __DBG.seed(424242); __DBG.setRes({hull:9999,water:9999}); __DBG.throttle(true)');
+  const obSet = new Set(), dcSet = new Set();
+  for (let i=0;i<34;i++){
+    await ev('__DBG.tick(1.5)');
+    for (const r of JSON.parse(await ev('JSON.stringify(__DBG.reefInfo())')))
+      (r.decor ? dcSet : obSet).add(r.variant);
+  }
+  await ev('__DBG.throttle(false)');
+  log(obSet.size>=5 && dcSet.size>=5, 'V18 六种海山随机分布（障碍/远山）',
+      `障碍 ${[...obSet].sort().join('')} 远山 ${[...dcSet].sort().join('')}`);
+
   // ---- 玩法闭环补充 ----
   // 隔离：船体设大，避免 60s 无操作被礁石撞沉掩盖"引擎是否崩溃"的判断
   await ev('__DBG.reset(); __DBG.start(); __DBG.setRes({hull:999}); __DBG.tick(60)');
