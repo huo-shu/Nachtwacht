@@ -2252,6 +2252,9 @@ function pushPrism(Q,seed,ox,oz,r,h,base,tilt=0.08){
     Q.push({p:[top[j],top[(j+1)%n],[ox+leanX,cy+0.02,oz+leanZ]], c:rockShade(base,1.28), ref:[0,1,0]});
 }
 
+/* A/B/C 自研。D 参考 SeedRock（MIT，Karst）的石灰岩塔形态，E 参考
+   bamyazi/RockGenerator（MIT）的柱状节理，F 参考 MediaGeni/LowPolyRockGenerator（MIT）
+   的低多边形巨石；三者均为算法内联重写，未引入任何外部资源或贴图。 */
 const ROCK_VARIANTS = [
   // A 层积断崖：宽基座 + 水平岩层外挑 + 平顶台地
   seed => { const Q=[];

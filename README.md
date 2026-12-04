@@ -65,6 +65,7 @@
 - **水体着色**：菲涅尔反射（掠射角反射天空）+ 日月镜面高光带 + 波峰泡沫 + 值噪声细浪 + 距离雾 + 大气透视；尾迹与船首碎浪的强度随笔船速度变化。
 - **建模**：船体为 7 点 × 8 站位放样（含舷弧、龙骨、舷缘亮条、尾板漆带、舱室、桅杆、桅灯）；方帆为 6×5 弧面网格，上窄下宽 + 帆脚弧形下垂 + 三道缩帆带（矩形帆在夜景里会读成一块灰板）；礁石有 **6 种海山变体**（层积断崖 / 喀斯特双峰 / 崩积山脊 / 石灰岩塔 / 柱状节理 / 崩积巨石），层间错位 + 层理顶点色 + 碎石裙，片元用 `dFdx/dFdy` 取面法线做低多边形平面着色。
 - **海山对比页**：`voyage.html?gallery=1` 六宫格同机位同光照；`?rock=1..6` 在正式场景里试每种。默认 A，选型后改一行 `ROCK_PICK` 即可。
+- **海山参考（MIT，仅参考形态/参数，算法内联重写，无外部资源）**：[SeedRock](https://github.com/reed-soul/SeedRock)（Karst）、[bamyazi/RockGenerator](https://github.com/bamyazi/RockGenerator)（column）、[MediaGeni/LowPolyRockGenerator](https://github.com/mediageni/LowPolyRockGenerator)（low-poly boulder）。
 - **光照**：平行光（日月，随段变化）+ 半球环境光 + 边缘光 + 桅灯点光（暖光洒在甲板与帆上）+ 帆布透光。
 - **开源参考**（均 MIT，全部内联，零外部资源）：three.js `Water.js` 的菲涅尔与 `sunLight()` 高光式、`Sky.js` 的大气梯度思路。
 - **回退**：WebGL2 不可用时自动切回 Canvas2D 绘制（保留完整可玩性），已在无头环境用禁用 `getContext('webgl2')` 验证。
