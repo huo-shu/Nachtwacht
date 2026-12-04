@@ -123,12 +123,55 @@ try {
   const hullNo = await ballastRun(false), hullYes = await ballastRun(true);
   log(hullYes>hullNo, 'V10 压舱用速度换安全', `不压=${hullNo} 压舱=${hullYes}`);
 
-  // V11 瞭望长按拖走光点 → 货物 +1
-  await ev('__DBG.pause(true); __DBG.reset(); __DBG.setDist(2000); __DBG.setRes({water:100,hull:999,cargo:0}); __DBG.spawnLight("L"); __DBG.injectTap("L")');
-  const c0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).cargo;
-  await ev('__DBG.injectHold(500); __DBG.tick(0.1)');
+  // V11 张力收绳：挂钩 → 指针留在绿区 → +1 货
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.setDist(500); __DBG.setRes({water:100,hull:999,cargo:0}); __DBG.clearEnt(); __DBG.spawnCrate(508,1.8,false); __DBG.hookNearest(); __DBG.reelBot(1.9)');
   const c1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).cargo;
-  log(c1===c0+1, 'V11 长按拖走光点 +1 货物', `货物 ${c0}->${c1}`);
+  log(c1===1, 'V11 张力收绳 +1 货', `货物 0->${c1}`);
+
+  // V12 护盾先承伤
+  await ev('__DBG.reset(); __DBG.setDist(500); __DBG.setRes({hull:5,shield:1}); __DBG.hit("撞礁")');
+  let sh = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  const absorbed = sh.shield===0 && sh.hull===5;
+  await ev('__DBG.hit("撞礁")');
+  sh = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(absorbed && sh.hull===4, 'V12 护盾先承伤，碎后掉红心', `盾=${sh.shield} 心=${sh.hull}`);
+
+  // V13 暂停冻结
+  await ev('__DBG.reset(); __DBG.setDist(500); __DBG.setPause(true)');
+  const pd0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).dist;
+  await ev('__DBG.tick(1)');
+  const ps = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.setPause(false)');
+  log(ps.paused && Math.abs(ps.dist-pd0)<1e-6, 'V13 暂停冻结航程', `dist ${pd0.toFixed(2)}->${ps.dist.toFixed(2)}`);
+
+  // V14 开局 S1 引导 + 跳过
+  await ev('__DBG.reset(); __DBG.guideOn(true); __DBG.start()');
+  const g0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).guide;
+  await ev('__DBG.guideSkip(); __DBG.tick(0.2)');
+  const g1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).guide;
+  await ev('__DBG.guideOn(false)');
+  log(!!g0 && g0.seg===0 && !g1, 'V14 开局 S1 引导，可跳过', `guide=${g0?g0.seg:'null'}`);
+
+  // V15 压舱/瞭望按钮逐步出现
+  await ev('__DBG.reset(); __DBG.setDist(500)');
+  const b1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.setDist(1200)');
+  const b2 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.setDist(2000)');
+  const b3 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(!b1.ballastBtn && !b1.lookBtn && b2.ballastBtn && !b2.lookBtn && b3.lookBtn,
+      'V15 压舱/瞭望按钮逐步出现', `${b1.ballastBtn}/${b1.lookBtn} ${b2.ballastBtn}/${b2.lookBtn} ${b3.lookBtn}`);
+
+  // V16 六种海山网格
+  const counts = JSON.parse(await ev('JSON.stringify(__DBG.rockCounts())'));
+  const rb = JSON.parse(await ev('JSON.stringify(__DBG.rockBounds(5))'));
+  log(counts.length===6 && counts.every(n=>n>0) && rb.mn.every(Number.isFinite),
+      'V16 六种海山网格可用', counts.join('/'));
+
+  // V17 瞭望点亮 → 前方生成货箱
+  await ev('__DBG.reset(); __DBG.setDist(2000); __DBG.clearEnt(); __DBG.spawnLight("L"); __DBG.injectTap("L")');
+  const lk = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(lk.lookHits===1 && lk.crates===1, 'V17 点亮光点生成货箱', `hits=${lk.lookHits} crates=${lk.crates}`);
   await ev('__DBG.pause(false)');
 
   // ---- 玩法闭环补充 ----
@@ -155,7 +198,8 @@ try {
   await sleep(150);
   const tap = async (x,y)=>{ await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:1}]});
     await b.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]}); };
-  await tap(187,372); await sleep(80);
+  await tap(187,372); await sleep(550);
+  await tap(187,300); await sleep(100);   // 跳过 S1 引导（真实触摸）
   const x0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).x;
   await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:150,y:540,id:1}]});
   await b.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:300,y:540,id:1}]});
@@ -180,6 +224,14 @@ try {
   }
   await ev('__DBG.pause(false)');
   log(segColors.every(f=>fs.statSync(f).size>1000), '§9.2 五段截图已生成');
+
+  // 五段引导卡片：每段首次进入的暂停式教学
+  for (const [m,name,seg] of [[0,'S1',0],[300,'S2',1],[1100,'S3',2],[1900,'S4',3],[2600,'S5',4]]){
+    await ev(`__DBG.pause(true); __DBG.reset(); __DBG.setDist(${m}); __DBG.showGuide(${seg}); __DBG.tick(0.6)`);
+    await sleep(120);
+    await b.screenshot(`${shotDir}/voyage-guide-${name}.png`);
+  }
+  await ev('__DBG.guideSkip(); __DBG.pause(false)');
 
   // §9.2 五段天色可辨：截图顶部天光带两两 ΔE > 20
   const { execFileSync } = await import('node:child_process');
@@ -263,12 +315,18 @@ print(round(span,2))
   // 港口三选一 / 到港结算：靠真实状态迁移触发，不直接改 G.state
   // 必须先 start() 再 seed()：setDist 在 title 态会调 startRun()，那会用 Date.now() 重播种，
   // 导致随机世界每轮不同（截图不可复现）。start() 之后 state 已是 playing，setDist 不再重播种。
-  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(11); __DBG.setDist(1090); __DBG.setRes({hull:999,water:100,cargo:3}); __DBG.freeze(0); __DBG.tick(3); __DBG.pause(true)');
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(11); __DBG.setDist(1090); __DBG.setRes({hull:3,water:50,cargo:4,shield:1}); __DBG.freeze(0); __DBG.tick(3); __DBG.pause(true)');
   await sleep(140);
   await b.screenshot(`${shotDir}/voyage-port.png`);
   await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(3); __DBG.setDist(2999); __DBG.setRes({hull:999,water:60,cargo:4}); __DBG.freeze(0); __DBG.tick(1); __DBG.pause(true)');
   await sleep(140);
   await b.screenshot(`${shotDir}/voyage-result.png`);
+  // 六种海山同屏对比（?gallery=1），用于选型
+  await b.goto(url+'?gallery=1');
+  await sleep(500);
+  await b.screenshot(`${shotDir}/voyage-rocks-gallery.png`);
+  await b.goto(url);
+  await sleep(300);
   // 五段拼图：从刚生成的 S1–S5 直接合成，保证与正文引用的是同一批画面
   try {
     execFileSync('python', ['-c', `
@@ -285,7 +343,7 @@ for i,im in enumerate(ims):
     d.text((x+6, h-4), 'S%d'%(i+1), fill='#d8d9de')
 sheet.save('docs/shots/voyage-contact.png')
 `]);
-    const nm = ['S2-play','S4-lights','S5-play','ballast-drain','look-beam','port','result','contact'];
+    const nm = ['S2-play','S4-lights','S5-play','ballast-drain','look-beam','port','result','contact','guide-S1','guide-S2','guide-S3','guide-S4','guide-S5','rocks-gallery'];
     log(nm.every(n=>fs.statSync(`${shotDir}/voyage-${n}.png`).size>1000), '§9.2 归档截图已生成', nm.length+' 张 + 拼图');
   } catch(e){ log(false, '§9.2 归档截图已生成', String(e).slice(0,120)); }
 
