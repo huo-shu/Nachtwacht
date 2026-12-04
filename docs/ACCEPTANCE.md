@@ -102,7 +102,7 @@ node tools/qa.mjs g1-line.html       # 单文件
 
 ---
 
-## 《夜航》验收（`tools/qa-voyage.mjs`，38 条）
+## 《夜航》验收（`tools/qa-voyage.mjs`，41 条）
 
 六作的验收口径见上；《夜航》是独立作品，断言单独成文件，全部纳入 `qa-all.sh`。
 
@@ -131,6 +131,9 @@ node tools/qa.mjs g1-line.html       # 单文件
 | V16 | 六种海山网格可用 | 6 个网格 count>0、包围盒有限 |
 | V17 | 点亮光点生成货箱 | `lookHits=1` 且 `crates=1` |
 | V18 | 六种海山随机分布 | 一次航行内障碍与远山各出现 ≥5 种 `variant` |
+| V19 | 150 m 弹加速引导 | 越过 150 m 时 `guide.key='throttle'` |
+| V20 | 货箱引导先于首箱 | 340 m 弹 `crate`，首箱站位 ≥400 m |
+| V21 | 船区短按划桨、长按不误触 | 短按水 −0.08；320 ms 长按水不变 |
 | P1 | 60 s 连续航行 | 无崩溃，`dist > 0` |
 | P2 | 1100 m 港口触发 | `state = port` |
 | P3 | 3000 m 到港结算 | `result = 抵达` |
