@@ -102,7 +102,7 @@ node tools/qa.mjs g1-line.html       # 单文件
 
 ---
 
-## 《夜航》验收（`tools/qa-voyage.mjs`，41 条）
+## 《夜航》验收（`tools/qa-voyage.mjs`，51 条）
 
 六作的验收口径见上；《夜航》是独立作品，断言单独成文件，全部纳入 `qa-all.sh`。
 
@@ -134,13 +134,23 @@ node tools/qa.mjs g1-line.html       # 单文件
 | V19 | 150 m 弹加速引导 | 越过 150 m 时 `guide.key='throttle'` |
 | V20 | 货箱引导先于首箱 | 340 m 弹 `crate`，首箱站位 ≥400 m |
 | V21 | 船区短按划桨、长按不误触 | 短按水 −0.08；320 ms 长按水不变 |
+| V22 | 划桨非常驻、低速触发 | 速度 12 跑 2 s 无事件；降到 5 跑 2.7 s 后弹出 |
+| V23 | 四种节拍型可用 | 强制 `tap/hold/slide/double` 均能弹出 |
+| V24 | 划桨完成收起并冷却 | 命中 4 拍后 `paddleEv=null`、`speed≈12`、`paddleCool>0` |
+| V25 | Hold 长按型完成 | 按住到尾后事件收起且速度回巡航 |
+| V26 | 海盗交货放行 | 复仇题选交 2 货：`cargo 3→1`、有结果文本、2 s 后回到 playing |
+| V27 | 海盗拒绝上 debuff | 选项带 debuff 时 `debuffs` 出现 30 s 计时 |
+| V28 | debuff 到期清除 | `tick(0.2)` 后 `fog=0` |
+| V29 | 小浪无效、大浪预警可抬艏 | 小浪 `ballastT=0`；大浪 `waveWarn>0` 且按键后 `ballastT=0.7` |
+| V30 | 大浪漏按进水 | 大浪浪峰未抬艏，`hull 5→4` |
+| V31 | 原创 hook + 卡农主题旋律层 | S1 `66,69,71,69,66,64,62,64`；S3 起首 `74,73` |
 | P1 | 60 s 连续航行 | 无崩溃，`dist > 0` |
 | P2 | 1100 m 港口触发 | `state = port` |
 | P3 | 3000 m 到港结算 | `result = 抵达` |
 | P4 | 真实触摸 | 拖拽掌舵 `x` 位移 >50 px；"再出航"按钮命中 |
 | §9.2 | 五段天色可辨 | 天光带两两 CIEDE2000 距离 **ΔE > 20**（当前 26.7） |
 | §9.2 | 五段主体占比 | 非平坦行包围盒 / 画高 **≥ 0.65**（当前 1.00） |
-| §9.2 | 截图落盘 | 五段 + 标题 + 手势 + 游戏态 + 段内游玩态 + 压舱排水 + 瞭望光束 + 港口/结算 + 拼图，共 17 张，全部逐字节可复现 |
+| §9.2 | 截图落盘 | 五段 + 标题 + 手势 + 游戏态 + 段内游玩态 + 压舱排水 + 瞭望光束 + 划桨事件 + 大浪预警 + 海盗问答 + 港口/结算 + 拼图，共 20 张，全部逐字节可复现 |
 | §9.3 | 单帧 P95 | 逻辑帧 **< 8 ms**（当前 0.10 ms） |
 | §4.2 | 对象池上限 | parts ≤ 200、reefs ≤ 24、lights ≤ 12 |
 | F1 | WebGL2 缺失时不报错 | 文档创建前劫持 `getContext`，webgl/webgl2 返回 `null` 后重载，`__DBG` 仍就绪且新增异常 0 |
@@ -159,9 +169,10 @@ node tools/qa.mjs g1-line.html       # 单文件
 
 ### 证据
 
-`docs/shots/voyage-*.png` 共 17 张，**全部由 `qa-voyage.mjs` 生成且逐字节可复现**：
+`docs/shots/voyage-*.png` 共 20 张，**全部由 `qa-voyage.mjs` 生成且逐字节可复现**：
 `S1`–`S5` 为确定性天色帧（暂停 + 清实体），`*-play` 为含礁石/光点的真实游戏态，
-`contact` 为五段横向对比（由 S1–S5 现场合成），`ballast-drain`/`look-beam` 为动效 6/8 的抓帧证据，`fallback2d` 为无 WebGL2 的回退画面，
+`contact` 为五段横向对比（由 S1–S5 现场合成），`ballast-drain`/`look-beam` 为动效 6/8 的抓帧证据，
+`paddle-event`/`big-wave-warn`/`pirate` 为 v3.2 三种新机制的抓帧证据，`fallback2d` 为无 WebGL2 的回退画面，
 `title`/`hint`/`port`/`result` 为各界面。
 
 > 截图的随机世界必须由 `seed()` 决定，而 `setDist()` 在 `title` 态会调 `startRun()`

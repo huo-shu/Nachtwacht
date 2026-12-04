@@ -226,6 +226,85 @@ try {
       'V21 船区短按划桨、长按不误触',
       `水 ${q0.water.toFixed(2)}→${q1.water.toFixed(2)}→${q2.water.toFixed(2)}`);
 
+  // ---- v3.2 新机制 ----
+  const boot = async (m=500) => await ev(`__DBG.reset(); __DBG.start(); __DBG.guideOn(false); __DBG.guideSkip(); __DBG.setDist(${m}); __DBG.setRes({hull:999,water:100});`);
+  // V22 划桨不再常驻：速度够时不弹；速度持续偏低才触发
+  await boot(500);
+  await ev('__DBG.setSpeed(12); __DBG.tick(2)');
+  const idle = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.setSpeed(5); __DBG.tick(2.7)');
+  const trig = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(!idle.paddleEv && !!trig.paddleEv,
+      'V22 划桨非常驻：低速触发', `idle=${idle.paddleEv} trig=${trig.paddleEv?trig.paddleEv.kind:'-'}`);
+
+  // V23 四种节拍型都可强制弹出
+  const kinds=[];
+  for (const k of ['tap','hold','slide','double']){
+    await boot(500); await ev(`__DBG.setSpeed(12); __DBG.paddleEvent('${k}')`);
+    const v = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+    kinds.push(v.paddleEv?v.paddleEv.kind:'-');
+  }
+  log(JSON.stringify(kinds)==='["tap","hold","slide","double"]', 'V23 四种节拍型可用', kinds.join('/'));
+
+  // V24 命中足够拍后事件收起、速度回巡航、进入冷却
+  await boot(500); await ev('__DBG.setSpeed(6); __DBG.paddleEvent("tap")');
+  const notes = JSON.parse(await ev('JSON.stringify(__DBG.paddleNotes())'));
+  for (let i=0;i<4;i++) await ev(`__DBG.paddleSetTime(${notes[i].time}); __DBG.paddleTap("C")`);
+  await ev('__DBG.tick(0.05)');
+  const done = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(!done.paddleEv && done.speed>=11.9 && done.paddleCool>0,
+      'V24 划桨完成后收起并冷却', `ev=${done.paddleEv} speed=${done.speed} cool=${done.paddleCool}`);
+
+  // V25 Hold 型：按住到尾即算完成
+  await boot(500); await ev('__DBG.setSpeed(6); __DBG.paddleEvent("hold"); __DBG.paddleHold(true); __DBG.tick(2.2); __DBG.paddleHold(false)');
+  const held = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(!held.paddleEv && held.speed>=11.8, 'V25 Hold 长按型完成', `ev=${held.paddleEv} speed=${held.speed}`);
+
+  // V26 海盗：首次遭遇可交货放行，资源即时扣减
+  await boot(1500);
+  await ev('__DBG.setRes({cargo:3}); __DBG.setGrudge(3); __DBG.pirate()');
+  const pr0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.pirateChoose(0)');
+  const pr1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.pirateTick(2)');
+  const pr2 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(pr0.state==='pirate' && pr1.cargo===1 && !!pr1.pirate.result && pr2.state==='playing',
+      'V26 海盗交货放行并扣货', `cargo 3→${pr1.cargo} state=${pr2.state}`);
+
+  // V27 海盗另一类后果：拒绝上 debuff
+  await boot(1500); await ev('__DBG.pirate(); __DBG.pirateChoose(1); __DBG.pirateTick(2)');
+  const deb = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(Object.values(deb.debuffs).some(v=>v>0), 'V27 海盗拒绝上 debuff', JSON.stringify(deb.debuffs));
+
+  // V28 debuff 到时自动清除
+  await ev('__DBG.setDebuff("fog",0.1); __DBG.tick(0.2)');
+  const debEnd = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(debEnd.debuffs.fog===0, 'V28 debuff 到期清除', `fog=${debEnd.debuffs.fog}`);
+
+  // V29 大浪预警：小浪不提示、不响应；大浪前 0.9s 亮起且按键生效
+  await boot(1200); await ev('__DBG.setWave(0,1.2); __DBG.pressBallast()');
+  const small = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.setWave(3,1.45); __DBG.tick(0.05)');
+  const warn = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.pressBallast()');
+  const pressed = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(small.ballastT===0 && !small.bigWave && warn.bigWave && warn.waveWarn>0 && pressed.ballastT>0,
+      'V29 小浪无效、大浪预警可抬艏',
+      `small=${small.ballastT} warn=${warn.waveWarn.toFixed(2)} press=${pressed.ballastT.toFixed(2)}`);
+
+  // V30 大浪漏按掉血：大浪浪峰且未抬艏 → 进水
+  await boot(1200); await ev('__DBG.setRes({hull:5}); __DBG.setWave(3,1.55); __DBG.setTime(0); __DBG.tick(0.12)');
+  const leak = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(leak.hull<5, 'V30 大浪漏按进水', `hull=${leak.hull}`);
+
+  // V31 旋律层：S1 原创 hook、S3 卡农主题（PD）
+  await boot(100);
+  const m1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).melody;
+  await ev('__DBG.setDist(1200)');
+  const m3 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).melody;
+  log(JSON.stringify(m1)==='[66,69,71,69,66,64,62,64]' && m3[0]===74 && m3[1]===73,
+      'V31 原创 hook + 卡农主题旋律层', `${m1.join(',')} / ${m3.join(',')}`);
+
   // ---- 玩法闭环补充 ----
   // 隔离：船体设大，避免 60s 无操作被礁石撞沉掩盖"引擎是否崩溃"的判断
   await ev('__DBG.reset(); __DBG.start(); __DBG.setRes({hull:999}); __DBG.tick(60)');
@@ -279,7 +358,8 @@ try {
 
   // 引导卡片：五段 + 两个段内里程碑（加速 150m / 货箱 340m）
   for (const [m,name,key] of [[0,'S1','steer'],[150,'accel','throttle'],[300,'S2','paddle'],
-                              [340,'crate','crate'],[1100,'S3','ballast'],[1900,'S4','look'],[2600,'S5','all']]){
+                              [340,'crate','crate'],[1100,'S3','ballast'],[1400,'pirate','pirate'],
+                              [1900,'S4','look'],[2600,'S5','all']]){
     await ev(`__DBG.pause(true); __DBG.reset(); __DBG.setDist(${m}); __DBG.showGuide('${key}'); __DBG.tick(0.6)`);
     await sleep(120);
     await b.screenshot(`${shotDir}/voyage-guide-${name}.png`);
@@ -365,6 +445,16 @@ print(round(span,2))
   await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(19); __DBG.setDist(2050); __DBG.setRes({hull:999,water:100}); __DBG.freeze(0); __DBG.tick(1.0); __DBG.injectTap("L"); __DBG.tick(0.12); __DBG.pause(true)');
   await sleep(140);
   await b.screenshot(`${shotDir}/voyage-look-beam.png`);
+  // v3.2 新机制截图：划桨节拍 / 大浪预警 / 海盗问答
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(23); __DBG.setDist(520); __DBG.setRes({hull:999,water:100}); __DBG.setSpeed(6); __DBG.paddleEvent("slide"); __DBG.tick(0.8); __DBG.freeze(0.8); __DBG.pause(true)');
+  await sleep(140);
+  await b.screenshot(`${shotDir}/voyage-paddle-event.png`);
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(29); __DBG.setDist(1250); __DBG.setRes({hull:999,water:100}); __DBG.setWave(3,1.42); __DBG.tick(0.05); __DBG.freeze(0.05); __DBG.pause(true)');
+  await sleep(140);
+  await b.screenshot(`${shotDir}/voyage-big-wave-warn.png`);
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(31); __DBG.setDist(1500); __DBG.setRes({cargo:3,water:80,shield:1,hull:5}); __DBG.pirate(); __DBG.freeze(0.4); __DBG.pause(true)');
+  await sleep(140);
+  await b.screenshot(`${shotDir}/voyage-pirate.png`);
   // 港口三选一 / 到港结算：靠真实状态迁移触发，不直接改 G.state
   // 必须先 start() 再 seed()：setDist 在 title 态会调 startRun()，那会用 Date.now() 重播种，
   // 导致随机世界每轮不同（截图不可复现）。start() 之后 state 已是 playing，setDist 不再重播种。
@@ -396,7 +486,7 @@ for i,im in enumerate(ims):
     d.text((x+6, h-4), 'S%d'%(i+1), fill='#d8d9de')
 sheet.save('docs/shots/voyage-contact.png')
 `]);
-    const nm = ['S2-play','S4-lights','S5-play','ballast-drain','look-beam','port','result','contact','guide-S1','guide-accel','guide-S2','guide-crate','guide-S3','guide-S4','guide-S5','rocks-gallery'];
+    const nm = ['S2-play','S4-lights','S5-play','ballast-drain','look-beam','paddle-event','big-wave-warn','pirate','port','result','contact','guide-S1','guide-accel','guide-S2','guide-crate','guide-S3','guide-pirate','guide-S4','guide-S5','rocks-gallery'];
     log(nm.every(n=>fs.statSync(`${shotDir}/voyage-${n}.png`).size>1000), '§9.2 归档截图已生成', nm.length+' 张 + 拼图');
   } catch(e){ log(false, '§9.2 归档截图已生成', String(e).slice(0,120)); }
 

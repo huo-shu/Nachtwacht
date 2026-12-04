@@ -11,6 +11,13 @@
 > 现行方案见 **§4.3 末的"实现修订 v1.1"块**；带 `~~删除线~~` 的行表示已废弃。
 > 其余选型（LittleJS 逻辑内核、ZzFX、固定步长、对象池、Pointer Events、localStorage）仍然有效。
 
+> **v3.2 实现补记**
+> ① 划桨由常驻点击改为 `G.paddleEv` 事件状态机（Tap/Hold/Slide/Double 四种节拍型），判定窗仍 ±90/±180 ms；
+> ② 压舱由 250 ms 长按改为 `G.bigWave` + `waveWarn` 触发的一次性 0.7 s 抬艏，见 §4.5 旧骨架已被取代；
+> ③ 海盗问答复用 G6"请求→三选→后果→累积"骨架，以 `G.state='pirate'` 冻结航行；
+> ④ 旋律层用 `MELODY` 音级数组 + ZzFX/振荡器合成，卡农主题为公有领域，hook 为原创级数，无音频文件与外链；
+> ⑤ 验收由 41 条扩到 51 条，见 `docs/ACCEPTANCE.md`。
+
 ---
 
 ## 0. 边界声明：什么能抄，什么不能抄
@@ -263,7 +270,7 @@ addEventListener('pointerup', e => {
 });
 ```
 
-**压舱的定时器**：`PENDING` 持续 250 ms 后置 `BALLAST` 并锁定，需在 `gameUpdate` 里检查而非 `setTimeout`（固定步长内处理，避免时序漂移）。
+**压舱的定时器（v1.0 骨架，已被 v3.2 取代）**：`PENDING` 持续 250 ms 后置 `BALLAST` 并锁定，需在 `gameUpdate` 里检查而非 `setTimeout`。v3.2 改为 `G.bigWave` 触发、`ballastPress()` 开启 0.7 s 抬艏窗口；仍坚持固定步长判定，不用 `setTimeout`。
 
 **CSS 必须**：
 
