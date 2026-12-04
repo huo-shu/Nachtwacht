@@ -661,3 +661,35 @@ undefined 直接早退。`startGuide()` 有 `SEG_KEYS[key]` 转换，`queueGuide
 ### 版本
 
 `v3.4.1`（引导触发修复）；`dist/voyage-v3.4.1.zip`。
+
+---
+
+## 2026-12-05 · 全程通关演示视频（tools/record-voyage-demo.mjs）
+
+### 交付
+
+`docs/demo/voyage-full-run.mp4`：3:04（183.95s），600×1066 @20fps，零撞礁、满血 5 心、
+全程油门拉满（18 m/s 为主）、真实通关到"抵达"结算画面。由
+`node tools/record-voyage-demo.mjs` 一键重录。
+
+### 作弊边界（刻意遵守）
+
+所有游戏操作都是真实输入事件（Input.dispatchTouchEvent / dispatchKeyEvent）：
+点标题起航、点屏幕跳引导、W 油门、A/D 掌舵、S 压舱、Q/E 瞭望、点货箱收绳、
+HJKL 打节拍、1/2/3 答海盗、点"离港"。`__DBG` 只读钩子（snapshot / reefInfo /
+lightInfo / crateInfo / paddleNotes）仅充当驾驶员的"视力"，等价于看屏幕。
+
+### 调试过程中修掉的四个坑（对后续 bot/自动化有复用价值）
+
+1. **按键调和**：`startGuide / startPaddleEvent / openPirate` 都会 `clearKeys()`，
+   一次性的 keyDown 会被清掉 → 每帧对"按住的键"重发 keyDown；
+   且换向必须显式 keyUp 反向键，否则 kx = L-R = 0，船冻结在墙边等撞（首两次录制沉没根因）。
+2. **压舱时机**：`ballastPress()` 会把 `waveWarn` 清零并复位 `warned`，预警立即重新触发，
+   浪峰落在按压后约 ww+0.21s（进水判定窗 ±0.21s），抬艏仅 0.7s
+   → 必须在 ww ≤ 0.45 时按，抬艏窗才能完整盖住判定窗。
+3. **CDP touchEnd 语义**：touchPoints 是"事件后仍按住的点"，`[]` 释放全部；
+   释放一律 `[]` + catch（收绳中断可自愈），定点释放会把按住状态卡死。
+4. **录屏可靠性**：screencast 偶发停发帧 → 3s 无帧自动重启会话（看门狗 unref 防挂 Node）；
+   mjpeg concat 合成会拉长时间轴（183.9s→221.6s）→ 改为 20fps 槽位帧序列复制 + CFR 编码。
+
+`tools/probe-steer.mjs` 为掌舵决策离线探针（决策轨迹 + 撞礁回放），保留供后续调参。
