@@ -25,6 +25,13 @@
 > ④ 漏光改为 `G.fogLevel/fogL/fogR`，3D 画布用 CSS `blur()`、UI 保持清晰；
 > ⑤ 单文件上限随功能增长从 160 KB 调到 180 KB，仍零依赖；验收 59 条。
 
+> **v3.4 实现补记**
+> ① 划桨升级为 `G.state='paddle'` 独占模态：`step()` 只推进 `stepPaddleEvent()`，`stepWorld()` 不执行；
+> ② 谱面是四轨 `{lane,time,type,dur}`，HJKL 与鼠标列共用 `paddleLaneDown/Up()` 判定，禁止同时双押；
+> ③ 退出模态给 `resumeInvuln=1.2 s` 碰撞缓冲，旧清礁 hack 删除；失败仍 `slowT=3 s`；
+> ④ 浓雾 debuff 改为一次性 `+0.35` 雾 + 放慢消散，无硬下限；瞭望即时 −0.25；
+> ⑤ 货物容量 5，`liveCrateCount()<2` 且两次投放间隔 ≥60 m 才生成；验收 67 条。
+
 ---
 
 ## 0. 边界声明：什么能抄，什么不能抄
@@ -415,7 +422,7 @@ window.__DBG = {
 | 1900 m 解锁瞭望 | `setDist(2000)` 后左右 `injectTap` 分别命中对应侧 |
 | 淡水归零 30 s 失败 | `water=0` 后 30 s 内 `state==='result'` |
 | 船体归零立即失败 | `hull=0` 后 1 帧内 `state==='result'` |
-| 满舱上限 | `cargo=6` 时 `waterMax===52` |
+| 满舱上限 | `cargo=5` 时 `waterMax===60` |
 | 五段 BPM | 各段 `snapshot().bpm` = 84/96/108/120/132 |
 
 ### 9.2 必须人眼

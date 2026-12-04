@@ -42,7 +42,7 @@ try {
   log(Math.abs(s1.speed-s0.speed)<1e-6, 'V1 0m 只有掌舵有效（tap 不改速度）', `${s0.speed}->${s1.speed}`);
   await ev('__DBG.pause(false)');
 
-  await ev('__DBG.reset(); __DBG.setDist(320); __DBG.setRes({water:100,hull:5,cargo:0});');
+  await ev('__DBG.reset(); __DBG.normalPaddle(true); __DBG.setDist(320); __DBG.setRes({water:100,hull:5,cargo:0});');
   s0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
   await ev('__DBG.injectTap("C"); __DBG.tick(1)');
   s1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
@@ -87,9 +87,9 @@ try {
   st = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
   log(st.state==='result' && st.result.includes('沉没'), 'V6 船体归零立即失败', `${st.state} ${st.result}`);
 
-  await ev('__DBG.reset(); __DBG.setRes({cargo:6})');
+  await ev('__DBG.reset(); __DBG.setRes({cargo:5})');
   st = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
-  log(st.waterMax===52, 'V7 满舱上限 52', `waterMax=${st.waterMax}`);
+  log(st.waterMax===60, 'V7 满舱上限 60', `waterMax=${st.waterMax}`);
 
   const bpms=[];
   for (const [m,exp] of [[100,84],[500,96],[1200,108],[2000,120],[2700,132]]){
@@ -101,7 +101,7 @@ try {
 
   // V9 判定窗：拍上 +1.2（PERFECT）、反拍 −0.5（miss）、近拍（62.5ms）仍判 PERFECT
   const judge = async phase => {
-    await ev(`__DBG.pause(true); __DBG.reset(); __DBG.setDist(500); __DBG.setRes({water:100,hull:999,cargo:0}); __DBG.setSpeed(8); __DBG.setPhase(${phase})`);
+    await ev(`__DBG.pause(true); __DBG.reset(); __DBG.normalPaddle(true); __DBG.setDist(500); __DBG.setRes({water:100,hull:999,cargo:0}); __DBG.setSpeed(8); __DBG.setPhase(${phase})`);
     const a = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).speed;
     await ev('__DBG.injectTap("C")');
     const c = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).speed;
@@ -215,7 +215,7 @@ try {
       `guide@${dAtGuide.toFixed(0)}m s=${cr[0]?cr[0].s:'-'}`);
 
   // V21 船区短按 = 划桨（拇指可及）；长按仍是压舱，不误触划桨
-  await ev('__DBG.reset(); __DBG.guideOn(false); __DBG.setDist(600); __DBG.setRes({hull:9999,water:100}); __DBG.setSpeed(6)');
+  await ev('__DBG.reset(); __DBG.guideOn(false); __DBG.normalPaddle(true); __DBG.setDist(600); __DBG.setRes({hull:9999,water:100}); __DBG.setSpeed(6)');
   const q0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
   // 这里不能用后面的 tap() 辅助（TDZ），直接发一次真实触摸
   await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:187,y:540,id:1}]});
@@ -226,42 +226,56 @@ try {
   await b.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   const q2 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
   log(q1.water < q0.water-0.05 && Math.abs(q2.water-q1.water)<1e-6,
-      'V21 船区短按划桨、长按不误触',
+      'V21 船区短按划桨、长按不误触（调试入口）',
       `水 ${q0.water.toFixed(2)}→${q1.water.toFixed(2)}→${q2.water.toFixed(2)}`);
+  await ev('__DBG.normalPaddle(false)');
 
-  // ---- v3.2 新机制 ----
+  // ---- v3.2 / v3.4 新机制 ----
   const boot = async (m=500) => await ev(`__DBG.reset(); __DBG.start(); __DBG.guideOn(false); __DBG.guideSkip(); __DBG.setDist(${m}); __DBG.setRes({hull:999,water:100});`);
+  // 命中 n 个非 hold 音符：新模态是「列 + 时间」，不再有中心点输入
+  const hitNotes = async n => {
+    const ns = JSON.parse(await ev('JSON.stringify(__DBG.paddleNotes())'));
+    for (const note of ns.filter(x=>x.type!=='hold').slice(0,n)){
+      await ev(`__DBG.paddleSetTime(${note.time}); __DBG.paddleLane(${note.lane}); __DBG.paddleLaneUp(${note.lane})`);
+    }
+    await ev('__DBG.tick(0.05)');
+  };
   // V22 划桨不再常驻：速度够时不弹；速度持续偏低才触发
   await boot(500);
   await ev('__DBG.armPaddle(); __DBG.setSpeed(12); __DBG.tick(2)');
   const idle = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
   await ev('__DBG.setSpeed(5); __DBG.tick(2.7)');
   const trig = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
-  log(!idle.paddleEv && !!trig.paddleEv,
-      'V22 划桨非常驻：低速触发', `idle=${idle.paddleEv} trig=${trig.paddleEv?trig.paddleEv.kind:'-'}`);
+  log(!idle.paddleEv && trig.state==='paddle' && !!trig.paddleEv,
+      'V22 划桨非常驻：低速触发', `idle=${idle.paddleEv} trig=${trig.paddleEv?trig.paddleEv.kind:'-'} state=${trig.state}`);
 
-  // V23 四种节拍型都可强制弹出
+  // V23 四种四轨谱面都可强制弹出
   const kinds=[];
   for (const k of ['tap','hold','slide','double']){
     await boot(500); await ev(`__DBG.setSpeed(12); __DBG.paddleEvent('${k}')`);
     const v = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
     kinds.push(v.paddleEv?v.paddleEv.kind:'-');
   }
-  log(JSON.stringify(kinds)==='["tap","hold","slide","double"]', 'V23 四种节拍型可用', kinds.join('/'));
+  log(JSON.stringify(kinds)==='["tap","hold","slide","double"]', 'V23 四种谱面可用', kinds.join('/'));
 
-  // V24 命中足够拍后事件收起、速度回巡航、进入冷却
+  // V24 命中足够音符后事件收起、速度回巡航、进入冷却
   await boot(500); await ev('__DBG.setSpeed(6); __DBG.paddleEvent("tap")');
-  const notes = JSON.parse(await ev('JSON.stringify(__DBG.paddleNotes())'));
-  for (let i=0;i<4;i++) await ev(`__DBG.paddleSetTime(${notes[i].time}); __DBG.paddleTap("C")`);
-  await ev('__DBG.tick(0.05)');
+  await hitNotes(4);
   const done = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
-  log(!done.paddleEv && done.speed>=11.8 && done.paddleCool>0,
-      'V24 划桨完成后收起并冷却', `ev=${done.paddleEv} speed=${done.speed} cool=${done.paddleCool}`);
+  log(done.state==='playing' && !done.paddleEv && done.speed>=11.9 && done.paddleCool>0,
+      'V24 划桨完成后收起并冷却', `state=${done.state} speed=${done.speed} cool=${done.paddleCool}`);
 
-  // V25 Hold 型：按住到尾即算完成
-  await boot(500); await ev('__DBG.setSpeed(6); __DBG.paddleEvent("hold"); __DBG.paddleHold(true); __DBG.tick(3.0); __DBG.paddleHold(false)');
+  // V25 Hold 型：长条按住到尾 + 补足剩余音符
+  await boot(500); await ev('__DBG.setSpeed(6); __DBG.paddleEvent("hold")');
+  const hn = JSON.parse(await ev('JSON.stringify(__DBG.paddleNotes())'));
+  const hold = hn.find(n=>n.type==='hold');
+  await ev(`__DBG.paddleSetTime(${hold.time}); __DBG.paddleLane(${hold.lane})`);
+  await ev(`__DBG.tick(${(hold.dur+0.1).toFixed(3)})`);
+  await ev(`__DBG.paddleLaneUp(${hold.lane})`);
+  await hitNotes(3);
   const held = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
-  log(!held.paddleEv && held.speed>=11.4, 'V25 Hold 长按型完成', `ev=${held.paddleEv} speed=${held.speed}`);
+  log(held.state==='playing' && !held.paddleEv && held.speed>=11.9,
+      'V25 Hold 长条完成', `state=${held.state} speed=${held.speed}`);
 
   // V26 海盗：首次遭遇可交货放行，资源即时扣减
   await boot(1500);
@@ -316,13 +330,13 @@ try {
   // V32 撞礁降速并强制补桨
   await boot(600); await ev('__DBG.setSpeed(12); __DBG.hit("撞礁"); __DBG.tick(0.05)');
   const wr = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
-  log(wr.speed<7 && !!wr.paddleEv && wr.slowT>0,
+  log(wr.speed<7 && wr.state==='paddle' && !!wr.paddleEv && wr.slowT>0,
       'V32 撞礁降速并强制弹划桨', `speed=${wr.speed.toFixed(2)} ev=${wr.paddleEv?wr.paddleEv.kind:'-'} slow=${wr.slowT}`);
 
-  // V33 划桨事件期间海盗不叠弹
+  // V33 划桨模态期间海盗不叠弹
   await boot(1500); await ev('__DBG.paddleEvent("tap"); __DBG.pirate()');
   const noStack = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
-  log(noStack.state==='playing' && !noStack.pirate && !!noStack.paddleEv,
+  log(noStack.state==='paddle' && !noStack.pirate && !!noStack.paddleEv,
       'V33 划桨与海盗不叠弹', `state=${noStack.state} pirate=${!!noStack.pirate}`);
 
   // V34 海盗题库与随机化
@@ -342,11 +356,12 @@ try {
   log(!poor.pirate.opts[payOpt].on && afterPoor.cargo===1 && !afterPoor.pirate.result,
       'V35 资源不足选项置灰且不扣', `cargo=${afterPoor.cargo} on=${poor.pirate.opts[payOpt].on}`);
 
-  // V36 Double 连点间隔放宽
+  // V36 Double 改两连音：0.3s 间隔且无同时双押
   await boot(500); await ev('__DBG.paddleEvent("double")');
   const dNotes = JSON.parse(await ev('JSON.stringify(__DBG.paddleNotes())'));
   const dGap = dNotes[1].time-dNotes[0].time;
-  log(dGap>=0.45, 'V36 Double 间隔 ≥0.45s', `gap=${dGap.toFixed(3)}s`);
+  const simultaneous = dNotes.some((n,i)=>dNotes.some((m,j)=>j>i && Math.abs(n.time-m.time)<1e-6));
+  log(dGap>=0.28 && dGap<=0.35 && !simultaneous, 'V36 Double 两连音无双押', `gap=${dGap.toFixed(3)}s`);
 
   // V37 划桨失败降速
   await boot(500); await ev('__DBG.paddleEvent("tap"); __DBG.paddleSetTime(99); __DBG.tick(0.05)');
@@ -366,6 +381,94 @@ try {
   const clear = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
   log(clear.fogLevel<0.6 && clear.fogL<2,
       'V39 点亮减雾', `fog=${clear.fogLevel} L=${clear.fogL}`);
+
+  // ---- v3.4 四轨模态 / 迷雾恢复 / 货物密度 ----
+  // V40 模态冻结航程：进入 paddle 后 tick 2s，距离不变
+  await boot(500); await ev('__DBG.paddleEvent("tap")');
+  const f0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.tick(2)');
+  const f1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(f0.state==='paddle' && f1.state==='paddle' && Math.abs(f1.dist-f0.dist)<1e-6,
+      'V40 划桨模态冻结航行', `dist ${f0.dist.toFixed(1)}→${f1.dist.toFixed(1)}`);
+
+  // V41 HJKL 四个真实按键分别命中对应列
+  await boot(500); await ev('__DBG.paddleEvent("tap")');
+  const kn = JSON.parse(await ev('JSON.stringify(__DBG.paddleNotes())'));
+  const KC=['KeyH','KeyJ','KeyK','KeyL'], VK=[72,74,75,76];
+  for (const n of kn.slice(0,4)){
+    await ev(`__DBG.paddleSetTime(${n.time})`);
+    await b.send('Input.dispatchKeyEvent',{type:'keyDown',code:KC[n.lane],key:KC[n.lane].slice(3),windowsVirtualKeyCode:VK[n.lane]});
+    await b.send('Input.dispatchKeyEvent',{type:'keyUp',code:KC[n.lane],key:KC[n.lane].slice(3),windowsVirtualKeyCode:VK[n.lane]});
+  }
+  await ev('__DBG.tick(0.05)');
+  const kd = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(kd.state==='playing' && !kd.paddleEv && kd.speed>=11.9,
+      'V41 HJKL 四键完成四轨', `speed=${kd.speed.toFixed(2)}`);
+
+  // V42 鼠标点列可完成，且划桨时点货箱不再收绳
+  await boot(500); await ev('__DBG.spawnCrate(505,1.8,false); __DBG.paddleEvent("tap")');
+  const mn = JSON.parse(await ev('JSON.stringify(__DBG.paddleNotes())'));
+  const LX=[58,144,230,316];
+  for (const n of mn.slice(0,4)){
+    await ev(`__DBG.paddleSetTime(${n.time})`);
+    await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:LX[n.lane],y:500,id:1}]});
+    await b.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  }
+  await ev('__DBG.tick(0.05)');
+  const md = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(md.state==='playing' && !md.reel && md.speed>=11.8,
+      'V42 鼠标四列命中且不误收绳', `state=${md.state} reel=${md.reel} speed=${md.speed.toFixed(2)}`);
+
+  // V43 Hold 提前松手算 miss，并触发失败降速
+  await boot(500); await ev('__DBG.paddleEvent("hold")');
+  const hn2 = JSON.parse(await ev('JSON.stringify(__DBG.paddleNotes())'));
+  const h2 = hn2.find(n=>n.type==='hold');
+  await ev(`__DBG.paddleSetTime(${h2.time}); __DBG.paddleLane(${h2.lane}); __DBG.tick(0.3); __DBG.paddleLaneUp(${h2.lane})`);
+  const early = JSON.parse(await ev('JSON.stringify(__DBG.paddleNotes())'));
+  await ev('__DBG.paddleSetTime(99); __DBG.tick(0.05)');
+  const earlyEnd = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(early[0].state==='miss' && earlyEnd.state==='playing' && earlyEnd.slowT>0,
+      'V43 Hold 提前松手失败', `note=${early[0].state} slow=${earlyEnd.slowT}`);
+
+  // V44 Slide 相邻两列、Double 两连音均可完成
+  const allKinds=[];
+  for (const k of ['slide','double']){
+    await boot(500); await ev(`__DBG.paddleEvent("${k}")`);
+    await hitNotes(4);
+    const v = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+    allKinds.push(v.state==='playing' && !v.paddleEv && v.speed>=11.9);
+  }
+  log(allKinds.every(Boolean), 'V44 Slide / Double 可完成', allKinds.join('/'));
+
+  // V45 成功后有 1.2s 恢复缓冲，避免刚回航行就撞礁
+  await boot(500); await ev('__DBG.paddleEvent("tap")'); await hitNotes(4);
+  const rec = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(rec.state==='playing' && rec.resumeInvuln>1 && rec.speed>=11.9,
+      'V45 成功回巡航并给恢复缓冲', `invuln=${rec.resumeInvuln} speed=${rec.speed.toFixed(2)}`);
+
+  // V46 浓雾 debuff 下瞭望仍能持续减雾，debuff 结束后自然清到 0
+  await boot(2000); await ev('__DBG.noPaddle(); __DBG.setFog(0.55,0,0); __DBG.setDebuff("fog",30); __DBG.tick(0.5)');
+  const fogA = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.clearEnt(); __DBG.spawnLight("L"); __DBG.injectTap("L")');
+  const fogB = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  await ev('__DBG.noLights(); __DBG.setDebuff("fog",0); __DBG.tick(30)');
+  const fogC = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(fogB.fogLevel < fogA.fogLevel-0.2 && fogC.fogLevel===0,
+      'V46 浓雾可瞭望驱散、到期可清零', `${fogA.fogLevel}→${fogB.fogLevel}→${fogC.fogLevel}`);
+
+  // V47 货物容量 5，同时漂浮未挂钩货箱不超过 2
+  await boot(2000); await ev('__DBG.noPaddle(); __DBG.noLights(); __DBG.setRes({cargo:4}); __DBG.clearEnt(); __DBG.noReef(); __DBG.throttle(true)');
+  let maxLive=0;
+  for (const side of ['L','R','L']){
+    await ev(`__DBG.spawnLight("${side}"); __DBG.injectTap("${side}")`);
+    const v = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+    maxLive=Math.max(maxLive,v.liveCrates);
+    await ev('__DBG.noLights(); __DBG.tick(6)');
+  }
+  await ev('__DBG.throttle(false)');
+  const dc = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(maxLive>=1 && maxLive<=2 && dc.lookHits===3,
+      'V47 海面同时最多 2 个漂浮货箱', `maxLive=${maxLive} hits=${dc.lookHits}`);
 
   // ---- 玩法闭环补充 ----
   // 隔离：船体设大，避免 60s 无操作被礁石撞沉掩盖"引擎是否崩溃"的判断
@@ -507,9 +610,13 @@ print(round(span,2))
   await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(19); __DBG.setDist(2050); __DBG.setRes({hull:999,water:100}); __DBG.freeze(0); __DBG.tick(1.0); __DBG.injectTap("L"); __DBG.tick(0.12); __DBG.pause(true)');
   await sleep(140);
   await b.screenshot(`${shotDir}/voyage-look-beam.png`);
-  // v3.2 新机制截图：划桨节拍 / 大浪预警 / 海盗问答
-  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(23); __DBG.setDist(520); __DBG.setRes({hull:999,water:100}); __DBG.setSpeed(6); __DBG.paddleEvent("slide"); __DBG.tick(0.8); __DBG.freeze(0.8); __DBG.pause(true)');
-  await sleep(140);
+  // v3.4 四轨模态截图：Tap / Hold / Slide / Double
+  for (const [kind,time] of [['tap',0.8],['hold',0.9],['slide',0.8],['double',0.8]]){
+    await ev(`__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(23); __DBG.setDist(520); __DBG.setRes({hull:999,water:100}); __DBG.setSpeed(6); __DBG.paddleEvent("${kind}"); __DBG.tick(${time}); __DBG.freeze(${time}); __DBG.pause(true)`);
+    await sleep(140);
+    await b.screenshot(`${shotDir}/voyage-paddle-${kind}.png`);
+  }
+  // 兼容旧文档引用：paddle-event 保留为 Tap 四轨画面
   await b.screenshot(`${shotDir}/voyage-paddle-event.png`);
   await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(29); __DBG.setDist(1250); __DBG.setRes({hull:999,water:100}); __DBG.setWave(3,1.42); __DBG.tick(0.05); __DBG.freeze(0.05); __DBG.pause(true)');
   await sleep(140);
@@ -551,7 +658,7 @@ for i,im in enumerate(ims):
     d.text((x+6, h-4), 'S%d'%(i+1), fill='#d8d9de')
 sheet.save('docs/shots/voyage-contact.png')
 `]);
-    const nm = ['S2-play','S4-lights','S5-play','ballast-drain','look-beam','paddle-event','big-wave-warn','pirate','fog','port','result','contact','guide-S1','guide-accel','guide-S2','guide-crate','guide-S3','guide-pirate','guide-S4','guide-S5','rocks-gallery'];
+    const nm = ['S2-play','S4-lights','S5-play','ballast-drain','look-beam','paddle-event','paddle-tap','paddle-hold','paddle-slide','paddle-double','big-wave-warn','pirate','fog','port','result','contact','guide-S1','guide-accel','guide-S2','guide-crate','guide-S3','guide-pirate','guide-S4','guide-S5','rocks-gallery'];
     log(nm.every(n=>fs.statSync(`${shotDir}/voyage-${n}.png`).size>1000), '§9.2 归档截图已生成', nm.length+' 张 + 拼图');
   } catch(e){ log(false, '§9.2 归档截图已生成', String(e).slice(0,120)); }
 

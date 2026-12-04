@@ -594,3 +594,38 @@ pos3+nrm3+col3+emis1（10 float），网格却只绑了 pos+nrm（6 float），G
 ### 版本
 
 `v3.3.0`（交互收敛）；`dist/voyage-v3.3.0.zip`。
+
+---
+
+## 2026-12-04 · v3.4.0：划桨改为四轨模态（HJKL / 鼠标）
+
+### 触因
+
+试玩反馈：迷雾下正确瞭望仍不变清楚；后期海面货箱过多；鼠标边航行边划桨难以操作。
+选定方案 C——划桨独占模态 + 四轨谱面，键位由 IJKL 改为 HJKL。
+
+### 改动
+
+- **四轨模态**：`G.state='paddle'` 与海盗同级；`step()` 只推进 `stepPaddleEvent()`，
+  船/礁石/货箱/浪全部冻结。退出给 `resumeInvuln=1.2 s` 碰撞缓冲，删除旧 `clearAhead` 清礁 hack。
+- **谱面与输入**：`makePaddleChart()` 生成 `{lane,time,type,dur}` 四轨序列；Tap 单列、
+  Hold 长条、Slide 相邻两列箭头、Double 两列相隔 0.3 s；禁用同时双押，单鼠标可完整游玩。
+  HJKL 与鼠标/触摸四列共用 `paddleLaneDown/Up()`，判定窗仍 ±90/±180 ms。
+  首次按 380 Tap（4/3）→700 Hold→1020 Slide→1340 Double 顺序教学，之后每 520 m 或低速/撞礁触发。
+- **输入隔离**：模态中点货箱不再收绳，`tryHook/tryHookKey` 均拒绝 `paddleEv`；
+  旧「航道/船区短按划桨」收进 `__DBG.normalPaddle(true)` 调试入口，生产默认关闭。
+- **迷雾恢复**：海盗浓雾 debuff 改为上debuff 时一次性 `+0.35` 雾、期间消散放慢到 0.002/s，
+  不再有 `fogLevel>=0.55` 硬下限；正确瞭望总雾 −0.25、侧雾 −1.0，debuff 结束后可自然清零。
+- **货物**：容量 6→5（满舱淡水上限 52→60）；自然间隔 220–280→260–320 m；
+  S4 光点货箱投放距离 16→28 m，海面同时最多 2 个未挂钩箱、两次投放至少隔 60 m。
+
+### 验证
+
+- `qa-voyage.mjs` **67 PASS / 0 FAIL**，新增 V40–V47 八条：模态冻结、HJKL 真实按键、
+  鼠标列且不误收绳、Hold 提前松手、Slide/Double 完成、恢复缓冲、浓雾可驱散、货物密度。
+- 新增四轨截图 `paddle-tap/hold/slide/double`（`paddle-event` 保留为 Tap 兼容名），归档共 25 张。
+- `preflight` 通过，单文件约 172 KB（上限 180 KB），零依赖、零外链，2D 回退仍可玩。
+
+### 版本
+
+`v3.4.0`（四轨模态 + 迷雾恢复 + 货物密度）；`dist/voyage-v3.4.0.zip`。
