@@ -14,7 +14,7 @@
 ├── archive/                # 归档：六个机制原型（v0.2 冻结）+ 旧入口，见 archive/README.md
 ├── docs/
 │   ├── CONVENTIONS.md      # 运行时约定（六作的唯一真源）
-│   ├── ACCEPTANCE.md       # 验收矩阵与 __DBG 钩子（含《夜航》37 条）
+│   ├── ACCEPTANCE.md       # 验收矩阵与 __DBG 钩子（含《夜航》38 条）
 │   ├── WORKLOG.md          # 工作记录：各阶段决策依据、被推翻的判断、踩过的坑
 │   ├── DESIGN-v0.2.md      # 六作 v0.2 视觉规范
 │   ├── DESIGN-voyage.md    # 《夜航》玩法 / 数值 / 视觉 / 音频
@@ -31,7 +31,7 @@
 | `check-invariants.mjs` | 六作的运行时约定不变量 |
 | `verify-levels.mjs` | G2 关卡可解性（唯一硬门槛） |
 | `qa.mjs` / `qa-mechanics.mjs` / `qa-v02.mjs` / `qa-spec.mjs` / `qa-visual.mjs` / `qa-motion.mjs` | 六作的分层验收 |
-| `qa-voyage.mjs` | 《夜航》37 条断言 + 全部归档截图 |
+| `qa-voyage.mjs` | 《夜航》38 条断言 + 全部归档截图 |
 | `qa-all.sh` | 以上全部串起来跑（十阶段） |
 | `shot.mjs` | 人工截图助手：`node tools/shot.mjs <html> <out.png> [w] [h] [waitMs] [注入表达式]` |
 | `contact-sheet.py` | 把 `v02-thumbs/` 打乱拼成辨识测试图（种子固定） |
@@ -64,7 +64,8 @@
 - **海面**：5 组 Gerstner 波（Tessendorf, GPU Gems 1）做顶点位移并解析求法线；视锥梯形网格近密远疏，静态视锥不重建，波场采样随航程前移，浪纹因此向相机方向掠过。
 - **水体着色**：菲涅尔反射（掠射角反射天空）+ 日月镜面高光带 + 波峰泡沫 + 值噪声细浪 + 距离雾 + 大气透视；尾迹与船首碎浪的强度随笔船速度变化。
 - **建模**：船体为 7 点 × 8 站位放样（含舷弧、龙骨、舷缘亮条、尾板漆带、舱室、桅杆、桅灯）；方帆为 6×5 弧面网格，上窄下宽 + 帆脚弧形下垂 + 三道缩帆带（矩形帆在夜景里会读成一块灰板）；礁石有 **6 种海山变体**（层积断崖 / 喀斯特双峰 / 崩积山脊 / 石灰岩塔 / 柱状节理 / 崩积巨石），层间错位 + 层理顶点色 + 碎石裙，片元用 `dFdx/dFdy` 取面法线做低多边形平面着色。
-- **海山对比页**：`voyage.html?gallery=1` 六宫格同机位同光照；`?rock=1..6` 在正式场景里试每种。默认 A，选型后改一行 `ROCK_PICK` 即可。
+- **六种海山全图混用**：航道礁石与两侧远山都按站位哈希取 `variant`（同一 seed 可复现、重开换一批），一屏内通常能看到 3 种以上山型。`?gallery=1` 是六宫格对比，`?rock=1..6` 强制只出某一种（调试用）。
+- **宽度归一**：六种变体的轮廓半径实测为 1.03–1.33（相对基座），绘制时统一归一到 `NORM_R`，让"看到的宽度"与碰撞用的 `hw` 成固定比例；否则石灰岩塔会多出 40 cm 隐形墙、巨石群反而能穿模。碰撞公式不变。
 - **海山参考（MIT，仅参考形态/参数，算法内联重写，无外部资源）**：[SeedRock](https://github.com/reed-soul/SeedRock)（Karst）、[bamyazi/RockGenerator](https://github.com/bamyazi/RockGenerator)（column）、[MediaGeni/LowPolyRockGenerator](https://github.com/mediageni/LowPolyRockGenerator)（low-poly boulder）。
 - **光照**：平行光（日月，随段变化）+ 半球环境光 + 边缘光 + 桅灯点光（暖光洒在甲板与帆上）+ 帆布透光。
 - **开源参考**（均 MIT，全部内联，零外部资源）：three.js `Water.js` 的菲涅尔与 `sunLight()` 高光式、`Sky.js` 的大气梯度思路。
@@ -95,7 +96,7 @@ node tools/preflight.mjs          # 静态自检：外链 / viewport / touch-act
 node tools/verify-levels.mjs      # G2 关卡可解性（唯一硬门槛）
 node tools/qa.mjs                 # 通用浏览器验收 + 双视口截图
 node tools/qa-mechanics.mjs       # 各作品机制断言
-node tools/qa-voyage.mjs          # 《夜航》37 条断言（TECH §9.1/§9.2/§9.3）
+node tools/qa-voyage.mjs          # 《夜航》38 条断言（TECH §9.1/§9.2/§9.3）
 sh   tools/qa-all.sh              # 全量：以上全部 + spec/visual/motion
 SHOTS=1 sh tools/qa-all.sh        # 同上，并重写 docs/shots/ 下的验收截图
 node tools/build-dist.mjs v3.0    # 生成最小发布包 dist/voyage-v3.0.zip

@@ -102,7 +102,7 @@ node tools/qa.mjs g1-line.html       # 单文件
 
 ---
 
-## 《夜航》验收（`tools/qa-voyage.mjs`，37 条）
+## 《夜航》验收（`tools/qa-voyage.mjs`，38 条）
 
 六作的验收口径见上；《夜航》是独立作品，断言单独成文件，全部纳入 `qa-all.sh`。
 
@@ -130,6 +130,7 @@ node tools/qa.mjs g1-line.html       # 单文件
 | V15 | 按钮逐步出现 | S2 无 / S3 压舱 / S4 瞭望 |
 | V16 | 六种海山网格可用 | 6 个网格 count>0、包围盒有限 |
 | V17 | 点亮光点生成货箱 | `lookHits=1` 且 `crates=1` |
+| V18 | 六种海山随机分布 | 一次航行内障碍与远山各出现 ≥5 种 `variant` |
 | P1 | 60 s 连续航行 | 无崩溃，`dist > 0` |
 | P2 | 1100 m 港口触发 | `state = port` |
 | P3 | 3000 m 到港结算 | `result = 抵达` |
