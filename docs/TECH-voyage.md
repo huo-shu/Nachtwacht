@@ -85,7 +85,7 @@ LittleJS 的输入以 `mousePos` 为核心（单指针）。本作需要**双指
 | 对象池 | **预分配 + 池满丢弃** | [Game Programming Patterns](https://gameprogrammingpatterns.com/object-pool.html) | 粒子/礁石/光点 | 无 |
 | 海面 | ~~**离屏 canvas + 正弦叠加**~~ → **WebGL2 Gerstner 波** | ~~Canvas 2D 标准~~ → GPU Gems 1 + three.js `Water.js` 菲涅尔（MIT） | 视锥梯形网格 112×74，顶点位移 + 解析法线 | 见 §4.3 修订 |
 | 输入 | **原生 Pointer Events** | W3C Pointer Events | 双指分区 | 自写 ~80 行 |
-| 存档 | **localStorage** | LittleJS `saveData` | 最佳距离、信任 | 5 MB 上限 |
+| 存档 | **localStorage** | LittleJS `saveData` | 最佳距离、航行次数 | 5 MB 上限 |
 | 部署 | **静态文件 + Service Worker** | MDN PWA | ECS / 离线 | 无 |
 | 构建 | **Vite（仅交付前）** | MIT | 摇树到 29 KB | 多一步构建 |
 
@@ -126,7 +126,7 @@ engineInit(gameInit, gameUpdate, gameUpdatePost, gameRender, gameRenderPost);
 | `world` | 第 4 段 | 距离、海况、生成器调度 | 110 |
 | `ship` | 第 5 段 | x / pitch / roll / speed | 70 |
 | `mech` | 第 6 段 | steer / paddle / ballast / lookout | 180 |
-| `res` | 第 7 段 | 淡水 / 船体 / 货物 / 信任 | 60 |
+| `res` | 第 7 段 | 淡水 / 船体 / 货物 / 护盾 / 货箱张力 | 90 |
 | `render` | 第 8 段 | 海面、船、礁石、雾、HUD | 220 |
 | `fx` | 第 9 段 | 粒子池、震动、闪白 | 80 |
 | `game` | 第 10 段 | 状态机 title/playing/port/result | 100 |
@@ -177,7 +177,7 @@ function spawn(p, o){
 }
 ```
 
-池上限：粒子 200、礁石 24、光点 12。
+池上限：粒子 200、礁石 24、光点 12、货箱 10。v3 另增 6 个海山网格（每类一份，运行时不同站位复用）。
 
 **池满丢弃是设计决策不是 bug**：风暴时宁可少几粒木屑，也不能掉帧。
 
@@ -277,7 +277,6 @@ canvas { -webkit-tap-highlight-color: transparent; }
 ```js
 const KEY = 'voyage.v1.';
 saveData.best     = 0;    // 最佳距离
-saveData.trust    = [2,2,2];
 saveData.runs     = 0;
 ```
 
@@ -382,11 +381,14 @@ location /voyage/ {
 ```js
 window.__DBG = {
   ready: true,
-  snapshot(){ return { dist, seg, water, hull, cargo, speed, trust, state }; },
+  snapshot(){ return { dist, seg, water, hull, cargo, shield, speed, paused, guide, state }; },
   reset(){ /* 回到 title */ },
   setDist(m){ /* 跳段，用于测各段解锁 */ },
   injectTap(side){ /* 模拟点击 */ },
-  injectHold(ms){ /* 模拟按住 */ }
+  injectHold(ms){ /* 模拟按住 */ },
+  spawnCrate(s,X){ /* 世界站位生成货箱 */ },
+  reelBot(sec){ /* 模拟完美收绳 */ },
+  rockCounts(){ /* 六种海山顶点数 */ }
 };
 ```
 
@@ -394,6 +396,7 @@ window.__DBG = {
 |---|---|
 | 0 m 只有掌舵有效 | `setDist(100)` 后 `injectTap()` 不改变 `speed` |
 | 300 m 解锁划桨 | `setDist(500)` 后 `injectTap()` 改变 `speed` |
+| 收绳 / 护盾 / 暂停 / 引导 / 按钮 / 六海山 | v3 追加 V11–V17，见 `ACCEPTANCE.md` |
 | 1100 m 解锁压舱 | `setDist(1200)` 后 `injectHold(300)` 改变 `pitch` |
 | 1900 m 解锁瞭望 | `setDist(2000)` 后左右 `injectTap` 分别命中对应侧 |
 | 淡水归零 30 s 失败 | `water=0` 后 30 s 内 `state==='result'` |
@@ -446,7 +449,7 @@ window.__DBG = {
 | 文件 | 6 个独立 HTML | 1 个 `index.html`（+ dist） |
 | 体积 | 单个 <120 KB | 210 KB（全量）/ 70 KB（摇树） |
 
-**复用**：G1 的二阶手感参数（K=8, damp=0.96）、G5 的判定窗（±90/±180 ms）、G3 的"受风侧"概念、G6 的"信任影响效率"逻辑。
+**复用**：G1 的二阶手感参数（K=8, damp=0.96）、G5 的判定窗（±90/±180 ms）、G3 的"受风侧"概念、G6 的"资源在港口分配、后果在航行中兑现"逻辑（v3 换成可见护盾）。
 **不复用**：任何渲染与循环代码——那是 demo 级实现，不适合产品。
 
 ---
