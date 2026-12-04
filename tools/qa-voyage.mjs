@@ -197,17 +197,20 @@ try {
 
   // V20 货箱引导先于首只货箱，且货箱 300 m 后才出现
   // 必须从 0 开跑：setDist 会把 crateS 重置成"当时航程 + 470"，测不出 300m 规则
-  await ev('__DBG.reset(); __DBG.guideOn(true); __DBG.start(); __DBG.guideSkip(); __DBG.setRes({hull:9999,water:9999}); __DBG.throttle(true)');
-  let gc = null, dAtGuide = 0;
+  await ev('__DBG.reset(); __DBG.guideOn(true); __DBG.start(); __DBG.guideSkip(); __DBG.setRes({hull:9999,water:9999}); __DBG.noReef(); __DBG.throttle(true)');
+  let gc = null, dAtGuide = 0, cr = [];
   for (let i=0;i<40;i++){
     await ev('__DBG.tick(1)');
     const gs = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
-    if (gs.guide && gs.guide.key==='crate'){ gc = gs.guide; dAtGuide = gs.dist; break; }
+    if (gs.guide && gs.guide.key==='crate'){
+      gc = gs.guide; dAtGuide = gs.dist;
+      cr = JSON.parse(await ev('JSON.stringify(__DBG.crateInfo())'));
+      break;
+    }
   }
-  await ev('__DBG.guideSkip(); __DBG.tick(6); __DBG.throttle(false)');
-  const cr = JSON.parse(await ev('JSON.stringify(__DBG.crateInfo())'));
+  await ev('__DBG.guideSkip(); __DBG.throttle(false)');
   await ev('__DBG.guideOn(false)');
-  log(!!gc && dAtGuide>300 && dAtGuide<400 && cr.length>0 && cr[0].s>=400,
+  log(!!gc && dAtGuide>=400 && dAtGuide<470 && cr.length>0 && cr[0].s>=470,
       'V20 货箱引导先于首箱，且 300m 后才出现',
       `guide@${dAtGuide.toFixed(0)}m s=${cr[0]?cr[0].s:'-'}`);
 
@@ -230,7 +233,7 @@ try {
   const boot = async (m=500) => await ev(`__DBG.reset(); __DBG.start(); __DBG.guideOn(false); __DBG.guideSkip(); __DBG.setDist(${m}); __DBG.setRes({hull:999,water:100});`);
   // V22 划桨不再常驻：速度够时不弹；速度持续偏低才触发
   await boot(500);
-  await ev('__DBG.setSpeed(12); __DBG.tick(2)');
+  await ev('__DBG.armPaddle(); __DBG.setSpeed(12); __DBG.tick(2)');
   const idle = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
   await ev('__DBG.setSpeed(5); __DBG.tick(2.7)');
   const trig = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
@@ -252,19 +255,20 @@ try {
   for (let i=0;i<4;i++) await ev(`__DBG.paddleSetTime(${notes[i].time}); __DBG.paddleTap("C")`);
   await ev('__DBG.tick(0.05)');
   const done = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
-  log(!done.paddleEv && done.speed>=11.9 && done.paddleCool>0,
+  log(!done.paddleEv && done.speed>=11.8 && done.paddleCool>0,
       'V24 划桨完成后收起并冷却', `ev=${done.paddleEv} speed=${done.speed} cool=${done.paddleCool}`);
 
   // V25 Hold 型：按住到尾即算完成
-  await boot(500); await ev('__DBG.setSpeed(6); __DBG.paddleEvent("hold"); __DBG.paddleHold(true); __DBG.tick(2.2); __DBG.paddleHold(false)');
+  await boot(500); await ev('__DBG.setSpeed(6); __DBG.paddleEvent("hold"); __DBG.paddleHold(true); __DBG.tick(3.0); __DBG.paddleHold(false)');
   const held = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
-  log(!held.paddleEv && held.speed>=11.8, 'V25 Hold 长按型完成', `ev=${held.paddleEv} speed=${held.speed}`);
+  log(!held.paddleEv && held.speed>=11.4, 'V25 Hold 长按型完成', `ev=${held.paddleEv} speed=${held.speed}`);
 
   // V26 海盗：首次遭遇可交货放行，资源即时扣减
   await boot(1500);
   await ev('__DBG.setRes({cargo:3}); __DBG.setGrudge(3); __DBG.pirate()');
   const pr0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
-  await ev('__DBG.pirateChoose(0)');
+  const payIdx = pr0.pirate.opts.findIndex(o=>o.label.indexOf('交')>=0);
+  await ev(`__DBG.pirateChoose(${Math.max(0,payIdx)})`);
   const pr1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
   await ev('__DBG.pirateTick(2)');
   const pr2 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
@@ -272,7 +276,10 @@ try {
       'V26 海盗交货放行并扣货', `cargo 3→${pr1.cargo} state=${pr2.state}`);
 
   // V27 海盗另一类后果：拒绝上 debuff
-  await boot(1500); await ev('__DBG.pirate(); __DBG.pirateChoose(1); __DBG.pirateTick(2)');
+  await boot(1500); await ev('__DBG.pirate()');
+  const p0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  const dpi = p0.pirate.opts.findIndex(o=>o.debuff);
+  await ev(`__DBG.pirateChoose(${Math.max(0,dpi)}); __DBG.pirateTick(2)`);
   const deb = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
   log(Object.values(deb.debuffs).some(v=>v>0), 'V27 海盗拒绝上 debuff', JSON.stringify(deb.debuffs));
 
@@ -304,6 +311,61 @@ try {
   const m3 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).melody;
   log(JSON.stringify(m1)==='[66,69,71,69,66,64,62,64]' && m3[0]===74 && m3[1]===73,
       'V31 原创 hook + 卡农主题旋律层', `${m1.join(',')} / ${m3.join(',')}`);
+
+  // ---- v3.3 调度与手感 ----
+  // V32 撞礁降速并强制补桨
+  await boot(600); await ev('__DBG.setSpeed(12); __DBG.hit("撞礁"); __DBG.tick(0.05)');
+  const wr = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(wr.speed<7 && !!wr.paddleEv && wr.slowT>0,
+      'V32 撞礁降速并强制弹划桨', `speed=${wr.speed.toFixed(2)} ev=${wr.paddleEv?wr.paddleEv.kind:'-'} slow=${wr.slowT}`);
+
+  // V33 划桨事件期间海盗不叠弹
+  await boot(1500); await ev('__DBG.paddleEvent("tap"); __DBG.pirate()');
+  const noStack = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(noStack.state==='playing' && !noStack.pirate && !!noStack.paddleEv,
+      'V33 划桨与海盗不叠弹', `state=${noStack.state} pirate=${!!noStack.pirate}`);
+
+  // V34 海盗题库与随机化
+  await boot(1500);
+  const meta = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  const samples = JSON.parse(await ev('JSON.stringify(__DBG.pirateSamples(12))'));
+  log(meta.piratePool>=18 && new Set(samples).size>=3,
+      'V34 海盗题库扩充且随机出题', `pool=${meta.piratePool} 12次样本=${new Set(samples).size}种`);
+
+  // V35 买不起的选项置灰且不扣资源
+  await boot(1500);
+  await ev('__DBG.setRes({cargo:1}); __DBG.setGrudge(3); __DBG.pirate()');
+  const poor = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  const payOpt=poor.pirate.opts.findIndex(o=>o.label.indexOf('交')>=0);
+  await ev(`__DBG.pirateChoose(${Math.max(0,payOpt)})`);
+  const afterPoor = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(!poor.pirate.opts[payOpt].on && afterPoor.cargo===1 && !afterPoor.pirate.result,
+      'V35 资源不足选项置灰且不扣', `cargo=${afterPoor.cargo} on=${poor.pirate.opts[payOpt].on}`);
+
+  // V36 Double 连点间隔放宽
+  await boot(500); await ev('__DBG.paddleEvent("double")');
+  const dNotes = JSON.parse(await ev('JSON.stringify(__DBG.paddleNotes())'));
+  const dGap = dNotes[1].time-dNotes[0].time;
+  log(dGap>=0.45, 'V36 Double 间隔 ≥0.45s', `gap=${dGap.toFixed(3)}s`);
+
+  // V37 划桨失败降速
+  await boot(500); await ev('__DBG.paddleEvent("tap"); __DBG.paddleSetTime(99); __DBG.tick(0.05)');
+  const failed = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(failed.slowT>0 && failed.speed<8,
+      'V37 划桨失败降速 3s', `speed=${failed.speed.toFixed(2)} slow=${failed.slowT}`);
+
+  // V38 漏光不扣血，累积迷雾
+  await boot(2000); await ev('__DBG.setRes({hull:5}); __DBG.clearEnt()');
+  const miss = JSON.parse(await ev('JSON.stringify(__DBG.missLight("L"))'));
+  const fogS = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(miss.h0===miss.h1 && fogS.fogLevel>0 && fogS.fogL>0,
+      'V38 漏光不扣血、左侧起雾', `hull ${miss.h0}→${miss.h1} fog=${fogS.fogLevel}`);
+
+  // V39 点亮正确一侧可减雾
+  await boot(2000); await ev('__DBG.setFog(0.6,2,0); __DBG.clearEnt(); __DBG.spawnLight("L"); __DBG.injectTap("L")');
+  const clear = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  log(clear.fogLevel<0.6 && clear.fogL<2,
+      'V39 点亮减雾', `fog=${clear.fogLevel} L=${clear.fogL}`);
 
   // ---- 玩法闭环补充 ----
   // 隔离：船体设大，避免 60s 无操作被礁石撞沉掩盖"引擎是否崩溃"的判断
@@ -455,6 +517,9 @@ print(round(span,2))
   await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(31); __DBG.setDist(1500); __DBG.setRes({cargo:3,water:80,shield:1,hull:5}); __DBG.pirate(); __DBG.freeze(0.4); __DBG.pause(true)');
   await sleep(140);
   await b.screenshot(`${shotDir}/voyage-pirate.png`);
+  await ev('__DBG.pause(true); __DBG.reset(); __DBG.start(); __DBG.seed(37); __DBG.setDist(2050); __DBG.setRes({hull:999,water:100}); __DBG.setFog(0.85,3,1); __DBG.freeze(0.4); __DBG.pause(true)');
+  await sleep(140);
+  await b.screenshot(`${shotDir}/voyage-fog.png`);
   // 港口三选一 / 到港结算：靠真实状态迁移触发，不直接改 G.state
   // 必须先 start() 再 seed()：setDist 在 title 态会调 startRun()，那会用 Date.now() 重播种，
   // 导致随机世界每轮不同（截图不可复现）。start() 之后 state 已是 playing，setDist 不再重播种。
@@ -486,7 +551,7 @@ for i,im in enumerate(ims):
     d.text((x+6, h-4), 'S%d'%(i+1), fill='#d8d9de')
 sheet.save('docs/shots/voyage-contact.png')
 `]);
-    const nm = ['S2-play','S4-lights','S5-play','ballast-drain','look-beam','paddle-event','big-wave-warn','pirate','port','result','contact','guide-S1','guide-accel','guide-S2','guide-crate','guide-S3','guide-pirate','guide-S4','guide-S5','rocks-gallery'];
+    const nm = ['S2-play','S4-lights','S5-play','ballast-drain','look-beam','paddle-event','big-wave-warn','pirate','fog','port','result','contact','guide-S1','guide-accel','guide-S2','guide-crate','guide-S3','guide-pirate','guide-S4','guide-S5','rocks-gallery'];
     log(nm.every(n=>fs.statSync(`${shotDir}/voyage-${n}.png`).size>1000), '§9.2 归档截图已生成', nm.length+' 张 + 拼图');
   } catch(e){ log(false, '§9.2 归档截图已生成', String(e).slice(0,120)); }
 

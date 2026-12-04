@@ -13,8 +13,9 @@ const games = explicit.length ? explicit : ['g1-line.html','g2-one-cell.html','g
                'voyage.html','index.html'];
 const LIMITS = { 'g4-one-stroke.html': 200 * 1024 };
 // v3 加入 6 种海山、五段引导、货箱收绳与仪表盘 HUD，单文件上限从 120 KB 调到 160 KB；
+// v3.3 加入统一事件调度、20 题海盗题库与漏光迷雾，再调到 180 KB。
 // 仍是零依赖单文件，双击即玩的目标不变。
-const DEFAULT_LIMIT = 160 * 1024;
+const DEFAULT_LIMIT = 180 * 1024;
 let failures = 0;
 
 function check(file) {

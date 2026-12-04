@@ -45,8 +45,9 @@ const TUNE = {
 
   paddle: { bpm: 96, perfect: 0.09, good: 0.18, gainP: 1.2, gainG: 0.6, penalty: 0.5 },
   // v3.2：划桨触发式事件。判定窗沿用 paddle，不再常驻节拍带。
-  paddleEvent: { intervalS: 320, lowSpeed: 8, lowHold: 2.5, wreckDrop: 3,
+  paddleEvent: { first: 380, intervalS: 320, lowSpeed: 8, lowHold: 2.5, wreckDrop: 3,
                  cooldownS: 260, beats: 6, need: 4, clearAhead: 40,
+                 leadBeats: 1.2, doubleGap: 0.75, failSlowT: 3,
                  kinds: ['tap','hold','slide','double'] },
   // v3.2：每 4 浪 1 大浪，预警 0.9s，按一次抬艏 0.7s，冷却 1.2s。
   ballast: { waveT: 3.5, waveH: [20, 60], holdT: 0.25, lift: 12, cost: 0.2,
@@ -55,7 +56,8 @@ const TUNE = {
   lookout: { vis: 200, gap: [1.8, 2.5], windT: 8 },
   // v3.2：海盗问答（G6 骨架）
   pirate: { first: 1500, gap: [600, 800], grudgeMax: 3, greedMax: 3,
-            debuffT: 30, warnS: 120 },
+            debuffT: 30, warnS: 120, poolKeep: 4 },
+  flow: { guideGapM: 100, guideGapS: 10, grace: 1.0, wreckSlowT: 2.5 },
 
   // 货物：世界坐标里的漂浮货箱 + 张力收绳小游戏
   crate: { gap: [220, 280], lead: 120, hookD: 22, hw: 1.0, hgt: 1.0,
@@ -528,7 +530,7 @@ const saved = loadSave();
 
 /* 段内里程碑引导（米）：加速在 150 m 教一次，货箱在第一批之前教一次。
    放在这里是因为 resetWorld 会在启动时读它。 */
-const GUIDE_AT = [[150,'throttle'],[340,'crate']];
+const GUIDE_AT = [[150,'throttle'],[420,'crate']];
 
 const G = {
   state:'title', time:0, dist:0, seg:0, speed:TUNE.speed.base,
@@ -543,9 +545,13 @@ const G = {
   wavePhase:0, waveH:20, beatPhase:0, beatPulse:0, beatGrade:'', beatGradeT:0,
   windSide:'L', windT:0, dryTimer:0, lowBeat:0,
   // v3.2 新状态
-  paddleEv:null, paddleCool:0, lowSpeedT:0, lastSpeed:TUNE.speed.base, paddleNextS:0, wreckAt:null,
+  paddleEv:null, paddleCool:0, lowSpeedT:0, lastSpeed:TUNE.speed.base, paddleNextS:0,
+  paddleGateS:0, wreckAt:null, slowT:0, pendingPaddle:null,
   waveIndex:0, bigWave:false, waveWarn:0, warned:false, ballastT:0, ballastCool:0,
   pirate:null, pirateNext:TUNE.pirate.first, pirateGuideDone:false, grudge:0, greed:0, debuffs:{},
+  pirateAsked:[], pendingPirate:false,
+  fogLevel:0, fogL:0, fogR:0, firstRopeHintDone:false,
+  flow:{ lastGuideDist:-1e9, lastGuideTime:-1e9, pendingGuideKey:null, grace:0 },
   spawnS:TUNE.reef.firstS, decorS:30, lightTimer:0, lastReefX:99,
   firstReefDone:false, warnPulse:0,
   flash:0, shake:0, lookSide:null, lookT:0, lookHits:0, lookMiss:0, lightning:0,
@@ -577,10 +583,14 @@ function resetWorld(){
   G.wavePhase=0; G.beatPhase=0; G.dryTimer=0;
   G.windSide='L'; G.windT=0; G.lookT=0; G.warnPulse=0; G.lightning=0;
   G.paddleEv=null; G.paddleCool=0; G.lowSpeedT=0; G.lastSpeed=G.speed;
-  G.paddleNextS=G.dist+TUNE.paddleEvent.intervalS; G.wreckAt=null;
+  G.paddleGateS=G.dist+TUNE.paddleEvent.first;
+  G.paddleNextS=G.paddleGateS; G.wreckAt=null; G.slowT=0; G.pendingPaddle=null;
   G.waveIndex=0; G.bigWave=false; G.waveWarn=0; G.warned=false; G.ballastT=0; G.ballastCool=0;
   G.pirate=null; G.pirateNext=TUNE.pirate.first; G.pirateGuideDone=false;
-  G.grudge=0; G.greed=0; G.debuffs={};
+  G.grudge=0; G.greed=0; G.debuffs={}; G.pirateAsked=[]; G.pendingPirate=false;
+  G.fogLevel=0; G.fogL=0; G.fogR=0; G.firstRopeHintDone=false;
+  G.flow={ lastGuideDist:-1e9, lastGuideTime:-1e9, pendingGuideKey:null,
+           pendingPaddle:null, grace:0 };
 }
 function startRun(){
   _seed = (Date.now() ^ (G.runs*2654435761)) >>> 0;
@@ -618,24 +628,46 @@ function pauseTap(p){
   else if (p.x>127&&p.x<247&&p.y>336&&p.y<380){ G.userPaused=false; startRun(); }
   else if (p.x>127&&p.x<247&&p.y>386&&p.y<430) G.helpOpen=true;
 }
+function modalBusy(){
+  return !!(G.guide || G.pirate || G.paddleEv || G.reelCrate ||
+            G.state!=='playing' || G.userPaused || G.flow.grace>0);
+}
+function guideSpacingOk(){
+  return G.dist-G.flow.lastGuideDist>=TUNE.flow.guideGapM ||
+         G.time-G.flow.lastGuideTime>=TUNE.flow.guideGapS;
+}
 function startGuide(key){
   if (G.state!=='playing' || G.dbgSkipGuide) return;
   if (typeof key==='number') key=SEG_KEYS[key]||'steer';
   if (!GUIDES[key]) return;
   G.guide={ key, t:0, dur:3.2 };
+  G.flow.lastGuideDist=G.dist; G.flow.lastGuideTime=G.time;
   G.throttle=false; G.ballast=false; G.reelHold=false;
   pointers.clear(); clearKeys(); steerEvents.length=0;
 }
-/* 引导排队：港口与段切换可能同时到，硬插会互相顶掉 */
+/* 统一调度入口：任何引导/海盗/划桨/货箱引导撞车都先排队，不硬插 */
 function queueGuide(key){
-  if (G.dbgSkipGuide) return;
-  if (G.guide){ G.pendingGuide=key; return; }
-  startGuide(key);
+  if (G.dbgSkipGuide || !GUIDES[key]) return;
+  if (!modalBusy() && guideSpacingOk()){ startGuide(key); return; }
+  G.flow.pendingGuideKey=key;
 }
 function endGuide(){
+  if (!G.guide) return; // 调试 guideSkip 在无引导时不制造缓冲
   G.guide=null; clearKeys();
-  if (G.pendingGuide!=null && G.pendingGuide!==-1){
-    G.guideNext=G.pendingGuide; G.pendingGuide=-1; G.guideWait=0.35;
+  G.flow.grace=TUNE.flow.grace;
+}
+/* 每个固定步长开头结算一次排队事件：引导 > 海盗 > 撞礁补桨 */
+function stepFlow(dt){
+  if (G.flow.grace>0) G.flow.grace=Math.max(0,G.flow.grace-dt);
+  if (G.state!=='playing' || G.guide || G.pirate || G.userPaused) return;
+  if (modalBusy()) return;
+  if (G.flow.pendingGuideKey && guideSpacingOk()){
+    const k=G.flow.pendingGuideKey; G.flow.pendingGuideKey=null; startGuide(k); return;
+  }
+  if (G.flow.pendingPirate){ G.flow.pendingPirate=false; openPirate(); return; }
+  if (G.flow.pendingPaddle){
+    const force=G.flow.pendingPaddle; G.flow.pendingPaddle=null;
+    startPaddleEvent(undefined,force==='wreck'?2:1);
   }
 }
 
@@ -667,26 +699,31 @@ function normalPaddleTap(){
   burst(G.ship.x,545,8,'#9FD8F0',120,0.6,200); G.paddleFx=1;
 }
 
-/* ---- 触发式划桨事件：Tap / Hold / Slide / Double ---- */
-function startPaddleEvent(kind){
-  if (G.state!=='playing' || G.guide || G.userPaused || G.paddleEv) return;
+/* ---- 触发式划桨事件：Tap / Hold / Slide / Double ----
+   force=1 调试强制；force=2 撞礁补桨（忽略冷却与首次距离门槛） */
+function startPaddleEvent(kind, force){
+  if (G.state!=='playing' || G.userPaused || G.paddleEv) return;
+  if (!force && modalBusy()) return;
+  if (!force && (G.paddleCool>0 || G.dist<G.paddleGateS)) return;
   const T=TUNE.paddleEvent;
   const k = kind || (DBG_PADDLE && T.kinds.indexOf(DBG_PADDLE)>=0 ? DBG_PADDLE : T.kinds[(srand()*T.kinds.length)|0]);
-  const period=60/bpm(), notes=[];
+  const period=60/bpm(), notes=[], lead=period*T.leadBeats;
   if (k==='hold'){
-    notes.push({ time: period*0.6, hold:true, dur: period*3, state:'pending' });
+    notes.push({ time: lead, hold:true, dur: period*3, state:'pending' });
   } else {
+    const gap = (k==='double') ? T.doubleGap : 1;
     for (let i=0;i<T.beats;i++){
-      const half = k==='double';
-      notes.push({ time: period*0.7 + i*period*(half?0.5:1),
+      notes.push({ time: lead + i*period*gap,
                    side: k==='slide' ? (i%2===0?'L':'R') : 'C', state:'pending' });
     }
   }
   const lastNote=notes[notes.length-1];
   const endT = k==='hold' ? lastNote.time+lastNote.dur+0.4 : lastNote.time+period*0.5;
-  G.paddleEv={ kind:k, t:0, notes, hits:0, need:(k==='hold'?1:T.need), holdHeld:false, holdWas:false,
+  G.paddleEv={ kind:k, t:0, notes, firstTime:notes[0].time, hits:0,
+               need:(k==='hold'?1:T.need), holdHeld:false, holdWas:false,
                holdT:0, lastTime:endT, done:false };
   G.paddleCool=T.cooldownS; G.lowSpeedT=0;
+  G.flow.pendingPaddle=null;
   // 事件期间清掉前方近礁：把判定简化为纯节拍题，不制造双线操作
   for (const R of reefs) if (R.alive && !R.decor && !R.passed &&
       R.s-G.dist>0 && R.s-G.dist<T.clearAhead) R.passed=true;
@@ -743,10 +780,15 @@ function finishPaddleEvent(ok){
   ev.done=true; G.paddleEv=null;
   G.paddleCool=TUNE.paddleEvent.cooldownS*(ok?1:0.5);
   if (ok){
+    G.slowT=0;
     G.speed=Math.max(G.speed,TUNE.speed.cruise);
     G.beatPulse=1; G.beatGrade='+速度'; G.beatGradeT=0.9;
     pushToast('划桨完成 +速度','#9FD8F0'); sfx('perfect');
-  } else pushToast('划桨结束','#9FB4C8');
+  } else {
+    G.speed=Math.max(TUNE.speed.min,G.speed*0.8);
+    G.slowT=Math.max(G.slowT,TUNE.paddleEvent.failSlowT);
+    pushToast('划桨失败 -速度','#FFB0B8'); sfx('lookHit');
+  }
 }
 
 /* ---- 大浪压舱：按一下抬艏，小浪按键无效 ---- */
@@ -768,12 +810,18 @@ function lookout(side){
   for (const L of lights) if (L.alive && !L.lit && L.side===s){ hit=L; break; }
   if (hit){
     hit.lit=true; G.lookHits++; sfx('look');
+    if (s==='L') G.fogL=Math.max(0,G.fogL-0.5); else G.fogR=Math.max(0,G.fogR-0.5);
+    G.fogLevel=Math.max(0,G.fogLevel-0.12);
     const p=lightScreen(hit);
     if (p) burst(p.x,p.y,6,C.moon,90,0.5,60);
     if (G.cargo<TUNE.res.cargo)
       spawnCrateAt(G.dist+16, s==='L'?-rnd(1.8,2.8):rnd(1.8,2.8), true);
   } else {
     G.lookMiss++; sfx('lookHit');
+    const w=G.fogL+G.fogR;
+    G.fogLevel=Math.min(1,G.fogLevel+0.18+0.04*w);
+    if (s==='L') G.fogL+=1; else G.fogR+=1;
+    pushToast('起雾', '#9FB4C8');
   }
 }
 
@@ -784,8 +832,15 @@ function stepMech(dt){
     if (G.debuffs[k]>0) G.debuffs[k]=Math.max(0,G.debuffs[k]-dt);
   }
   if (G.debuffs.leak>0) G.water=Math.max(0,G.water-0.15*dt);
-  // 推进：加速踏板 / 自然衰减；逆风 debuff 限上限
-  const capS=(G.debuffs.headwind>0)?TUNE.speed.cruise+4:TUNE.speed.max;
+  G.slowT=Math.max(0,G.slowT-dt);
+  // 迷雾自然消散；海盗浓雾 debuff 维持一个可见下限
+  G.fogLevel=Math.max(0,G.fogLevel-0.012*dt);
+  G.fogL=Math.max(0,G.fogL-0.06*dt); G.fogR=Math.max(0,G.fogR-0.06*dt);
+  if (G.debuffs.fog>0) G.fogLevel=Math.max(G.fogLevel,0.55);
+  // 推进：加速踏板 / 自然衰减；逆风、划桨失败、浓雾都限上限
+  let capS=(G.debuffs.headwind>0)?TUNE.speed.cruise+4:TUNE.speed.max;
+  if (G.slowT>0) capS=Math.min(capS,8);
+  if (G.fogLevel>0.75) capS=Math.min(capS,8);
   const boosting = G.throttle && G.water>0;
   if (boosting){
     G.speed = Math.min(capS, G.speed + TUNE.speed.accel*dt);
@@ -799,15 +854,14 @@ function stepMech(dt){
   // 划桨事件推进 / 触发
   G.paddleCool=Math.max(0,G.paddleCool-dt);
   stepPaddleEvent(dt);
-  if (!G.paddleEv && seg>=1 && G.paddleCool<=0 && G.water>0){
+  if (!G.paddleEv && !modalBusy() && seg>=1 && G.paddleCool<=0 && G.water>0 &&
+      G.dist>=G.paddleGateS){
     const P=TUNE.paddleEvent;
     if (G.speed<P.lowSpeed) G.lowSpeedT+=dt; else G.lowSpeedT=0;
     const byLow=G.lowSpeedT>=P.lowHold;
     const byDist=G.dist>=G.paddleNextS;
-    const byWreck=G.wreckAt!=null && G.time-G.wreckAt<0.35;
-    if (byLow||byDist||byWreck){
+    if (byLow||byDist){
       if (byDist) G.paddleNextS=G.dist+P.intervalS;
-      if (byWreck) G.wreckAt=null;
       startPaddleEvent();
     }
   }
@@ -875,12 +929,12 @@ function stepWorld(dt){
   // 节拍推进：beatPhase 以当前段 BPM 累加，供划桨判定与节拍线使用
   const beatPeriod = 60/bpm();
   G.beatPhase += dt/beatPeriod;
-  // 海盗：首次提前 120m 播一张引导；之后按距离遭遇，不与引导/港口叠加
-  if (G.state==='playing' && !G.pirate && !G.guide && G.pendingGuide===-1 && G.seg>=2){
+  // 海盗：首次提前 120m 播一张引导；之后按距离遭遇，由 stepFlow 仲裁，不叠弹窗
+  if (G.state==='playing' && !G.pirate && G.seg>=2){
     if (!G.pirateGuideDone && G.dist>=G.pirateNext-TUNE.pirate.warnS){
       G.pirateGuideDone=true; queueGuide('pirate');
     }
-    if (G.dist>=G.pirateNext) openPirate();
+    if (G.dist>=G.pirateNext && !G.flow.pendingPirate) G.flow.pendingPirate=true;
   }
   // 段切换
   const segs=TUNE.dist.segs;
@@ -895,7 +949,7 @@ function stepWorld(dt){
     if (ns===3) { G.windSide='L'; G.windT=0; }
     // 1100m 与港口同时发生：等离港后再播 S3 引导
     if (G.state==='port') G.pendingGuide=ns;
-    else startGuide(ns);
+    else queueGuide(ns);
   }
   G.segBlend=Math.min(1,G.segBlend+dt/3);
   // 天色 / 波高
@@ -988,7 +1042,14 @@ function stepLights(dt,seg,storm){
     const rel=L.s-G.dist;
     if (!L.passed && rel<=0){
       L.passed=true;
-      if (!L.lit) damage('漏光');
+      if (!L.lit){
+        // v3.3：漏光不再直接扣血，而是累积迷雾（方向与数量共同决定浓度）
+        const w=G.fogL+G.fogR;
+        G.fogLevel=Math.min(1,G.fogLevel+0.18+0.04*w);
+        if (L.side==='L') G.fogL+=1; else G.fogR+=1;
+        G.lookMiss++;
+        pushToast('起雾', '#9FB4C8'); sfx('lookHit');
+      }
       L.alive=false;
     } else if (rel<-4) L.alive=false;
   }
@@ -1055,6 +1116,10 @@ function failCrate(C, reason){
   C.alive=false; C.hooked=false;
   if (G.reelCrate===C) G.reelCrate=null;
   if (reason) pushToast(reason, '#9FB4C8');
+  if (reason==='绳断' && !G.firstRopeHintDone){
+    G.firstRopeHintDone=true;
+    pushToast('横移太多 / 指针到边 = 绳断','#FFB0B8');
+  }
 }
 function pickCargo(C){
   C.alive=false; C.hooked=false;
@@ -1133,6 +1198,12 @@ function pushToast(text,color){
 
 function damage(reason){
   if (G.state!=='playing') return;
+  if (reason==='撞礁'){
+    G.wreckAt=G.time;
+    G.speed=Math.max(TUNE.speed.min,G.speed*0.55);
+    G.slowT=Math.max(G.slowT,TUNE.flow.wreckSlowT);
+    G.flow.pendingPaddle='wreck'; // 由 stepFlow 在弹窗结束后强制补桨
+  }
   // 护盾先承伤：盾碎之前不掉红心
   if (G.shield>0){
     G.shield-=1; G.shieldFx=1; G.shake=4;
@@ -1141,7 +1212,6 @@ function damage(reason){
     return;
   }
   G.hull-=1; G.flash=1; G.shake=6; G.heartFx=1;
-  if (reason==='撞礁') G.wreckAt=G.time;
   pushToast(reason+' -1♥', C.danger);
   burst(G.ship.x,520,12,C.danger,140,0.9,200); sfx('hit');
   if (G.hull<=0){
@@ -1189,9 +1259,58 @@ const PIRATES = [
     { label:'敷衍', nothing:true, text:'他耸耸肩走了' } ] },
   { q:'欠我的，该还了。', opts:[
     { label:'交 2 货', costCargo:2, text:'他满意地离开' },
-    { label:'硬扛', debuff:'leak', grudge:1, text:'漏水 + 逆风 30s' } ] }
+    { label:'硬扛', debuff:'leak', grudge:1, text:'漏水 + 逆风 30s' } ] },
+  { q:'有灯塔的地图吗？', opts:[
+    { label:'交 1 货换图', costCargo:1, text:'他收下货，指了条亮路' },
+    { label:'说没有', nothing:true, text:'他翻了翻，没找到' },
+    { label:'胡指方向', debuff:'fog', grudge:1, text:'他搅起浓雾 30s' } ] },
+  { q:'昨晚的鼓点是谁打的？', opts:[
+    { label:'是我', nothing:true, text:'他笑笑，放你走' },
+    { label:'是水手', debuff:'rope', text:'绳结被松 30s' },
+    { label:'不回答', debuff:'headwind', grudge:1, text:'逆风 30s' } ] },
+  { q:'借个火。', opts:[
+    { label:'给火折', nothing:true, text:'他点完烟让开' },
+    { label:'没有', debuff:'fog', grudge:1, text:'浓雾 30s' } ] },
+  { q:'这货是从港口偷的吧？', opts:[
+    { label:'交 1 货消灾', costCargo:1, text:'他收货离开' },
+    { label:'说是捡的', nothing:true, text:'他懒得追究' },
+    { label:'反驳', debuff:'leak', grudge:1, text:'漏水 30s' } ] },
+  { q:'有水手愿意换班吗？', opts:[
+    { label:'给 20 水安顿', costWater:20, text:'他接过水，走了' },
+    { label:'拒绝', debuff:'rope', grudge:1, text:'绳结被松 30s' } ] },
+  { q:'护盾还能再借吗？', opts:[
+    { label:'交 1 盾', costShield:1, text:'他收下护盾' },
+    { label:'装没听见', nothing:true, text:'他觉得没意思' },
+    { label:'挑衅', debuff:'headwind', grudge:1, text:'逆风 30s' } ] },
+  { q:'前面有暗礁，我指给你看。', opts:[
+    { label:'交 1 货', costCargo:1, text:'他指完路就走' },
+    { label:'不用', debuff:'fog', text:'浓雾 30s' } ] },
+  { q:'你欠我一个人情。', opts:[
+    { label:'给 20 水', costWater:20, text:'他收下水，算了' },
+    { label:'不认', debuff:'leak', grudge:1, text:'漏水 30s' } ] },
+  { q:'要不要买条消息？', opts:[
+    { label:'交 1 货', costCargo:1, nothing:true, text:'他说了句废话就走' },
+    { label:'不买', nothing:true, text:'他耸耸肩' },
+    { label:'强行拿', debuff:'headwind', grudge:1, text:'逆风 30s' } ] },
+  { q:'把帆借我挡风。', opts:[
+    { label:'交 1 盾', costShield:1, text:'他拿走一面盾' },
+    { label:'拒绝', debuff:'rope', grudge:1, text:'绳结被松 30s' } ] }
 ];
 const DEBUFF_NAMES={ leak:'漏水', rope:'绳结松', headwind:'逆风', fog:'浓雾' };
+function pirateCostLabel(o, doubled){
+  const k=doubled?2:1;
+  if (o.costCargo) return `交 ${o.costCargo*k} 货`;
+  if (o.costWater) return `给 ${o.costWater*k} 水`;
+  if (o.costShield) return `交 ${o.costShield} 盾`;
+  return o.label;
+}
+function shuffleOpts(arr){
+  const a=arr.slice();
+  for (let i=a.length-1;i>0;i--){
+    const j=(srand()*(i+1))|0; const t=a[i]; a[i]=a[j]; a[j]=t;
+  }
+  return a;
+}
 function pirateOptEnabled(i){
   const p=G.pirate; if (!p||!p.q) return false;
   const o=p.q.opts[i]; if (!o) return false;
@@ -1202,15 +1321,23 @@ function pirateOptEnabled(i){
   return true;
 }
 function openPirate(){
-  if (G.state!=='playing' || G.pirate) return;
+  if (G.state!=='playing' || G.pirate || modalBusy()) return;
   const P=TUNE.pirate;
-  let idx=Math.floor(G.dist/620)%9;
-  if (G.grudge>=P.grudgeMax) idx=9;
-  const q=PIRATES[idx];
+  let idx=9; // 积怨满：复仇题
+  if (G.grudge<P.grudgeMax){
+    const pool=PIRATES.map((_,i)=>i).filter(i=>i!==9 && G.pirateAsked.indexOf(i)<0);
+    const src=pool.length?pool:PIRATES.map((_,i)=>i).filter(i=>i!==9);
+    idx=src[(srand()*src.length)|0];
+  }
+  const base=PIRATES[idx];
+  const q={ q:base.q, opts:shuffleOpts(base.opts) };
+  G.pirateAsked.push(idx);
+  if (G.pirateAsked.length>P.poolKeep) G.pirateAsked.shift();
   G.pirate={ q, t:0, result:null, doubled:G.greed>=P.greedMax };
   G.state='pirate'; G.throttle=false; G.ballast=false; G.reelHold=false;
   pointers.clear(); clearKeys(); steerEvents.length=0; tapQueue.length=0;
   G.pirateNext=G.dist+rnd(P.gap[0],P.gap[1]);
+  G.flow.pendingPirate=false;
   sfx('lookHit');
 }
 function pirateChoose(i){
@@ -1225,14 +1352,16 @@ function pirateChoose(i){
   }
   if (o.grudge) G.grudge=Math.min(TUNE.pirate.grudgeMax,G.grudge+o.grudge);
   if (o.greed)  G.greed =Math.min(TUNE.pirate.greedMax,G.greed+o.greed);
+  G.cargo=Math.max(0,G.cargo); G.water=Math.max(0,G.water); G.shield=Math.max(0,G.shield);
   p.result={ text:o.text+(o.debuff?' · '+DEBUFF_NAMES[o.debuff]:''), t:0 };
   sfx(o.nothing?'port':'hit');
 }
 function pirateTap(x,y){
   const p=G.pirate; if (!p||p.result) return;
   for (let i=0;i<p.q.opts.length;i++){
-    const cy=438+i*48;
-    if (x>62&&x<312&&y>cy-18&&y<cy+18){ pirateChoose(i); return; }
+    const cy=PIRATE_OPTS.y+i*(PIRATE_OPTS.h+PIRATE_OPTS.gap)+PIRATE_OPTS.h/2;
+    if (x>PIRATE_OPTS.x&&x<PIRATE_OPTS.x+PIRATE_OPTS.w &&
+        y>cy-PIRATE_OPTS.h/2&&y<cy+PIRATE_OPTS.h/2){ pirateChoose(i); return; }
   }
 }
 function stepPirate(dt){
@@ -1242,7 +1371,8 @@ function stepPirate(dt){
 }
 function closePirate(){
   G.pirate=null; G.state='playing';
-  if (G.pendingGuide!=null && G.pendingGuide!==-1){ const g=G.pendingGuide; G.pendingGuide=-1; startGuide(g); }
+  G.flow.grace=TUNE.flow.grace;
+  if (G.pendingGuide!=null && G.pendingGuide!==-1){ const g=G.pendingGuide; G.pendingGuide=-1; queueGuide(g); }
 }
 
 /* ============================================================
@@ -1281,7 +1411,8 @@ function choosePort(i){
 }
 function closePort(){
   G.state='playing'; G.portIdx=-1; G.portT=0;
-  if (G.pendingGuide!=null && G.pendingGuide!==-1){ const g=G.pendingGuide; G.pendingGuide=-1; startGuide(g); }
+  G.flow.grace=TUNE.flow.grace;
+  if (G.pendingGuide!=null && G.pendingGuide!==-1){ const g=G.pendingGuide; G.pendingGuide=-1; queueGuide(g); }
 }
 function leavePort(){ if (G.state==='port' && G.portIdx<0) closePort(); }
 function portTap(x,y){
@@ -1557,6 +1688,10 @@ function drawBeat(){
   ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.fillStyle=rgba(C.moon,0.7); ctx.font='9px "PingFang SC", sans-serif';
   ctx.fillText(K+' '+ev.hits+'/'+ev.need, mid, y-19);
+  if (ev.t < ev.firstTime-0.04){
+    ctx.fillStyle=rgba(C.lamp,0.75+0.2*Math.sin(G.time*10)); ctx.font='10px "PingFang SC", sans-serif';
+    ctx.fillText('准备',mid,y+15);
+  }
   if (ev.kind==='hold'){
     const n=ev.notes[0], k=clamp(ev.holdT/n.dur,0,1);
     ctx.fillStyle=rgba(C.moon,0.16); roundRect(88,y-6,198,12,6); ctx.fill();
@@ -1648,6 +1783,32 @@ function drawFog(){
     const yy=90+i*14+Math.sin(G.time*2+i)*4;
     ctx.beginPath(); ctx.moveTo(dir>0?20:355,yy); ctx.lineTo(dir>0?120:255,yy); ctx.stroke();
   }
+  ctx.restore();
+}
+
+/* v3.3 漏光迷雾：左右权重决定雾从哪侧压来，浓度决定模糊与压暗 */
+function drawMissFog(){
+  const f=G.fogLevel; if (f<=0.01) return;
+  ctx.save();
+  ctx.fillStyle=`rgba(150,170,185,${(0.06+0.30*f).toFixed(3)})`;
+  ctx.fillRect(0,TUNE.hudH,375,667-TUNE.hudH);
+  const l=clamp(G.fogL/3,0,1)*f, r=clamp(G.fogR/3,0,1)*f;
+  if (l>0.02){
+    const g=ctx.createLinearGradient(0,0,220,0);
+    g.addColorStop(0,`rgba(170,190,205,${(0.42*l).toFixed(3)})`);
+    g.addColorStop(1,'rgba(170,190,205,0)');
+    ctx.fillStyle=g; ctx.fillRect(0,TUNE.hudH,220,667-TUNE.hudH);
+  }
+  if (r>0.02){
+    const g=ctx.createLinearGradient(375,0,155,0);
+    g.addColorStop(0,`rgba(170,190,205,${(0.42*r).toFixed(3)})`);
+    g.addColorStop(1,'rgba(170,190,205,0)');
+    ctx.fillStyle=g; ctx.fillRect(155,TUNE.hudH,220,667-TUNE.hudH);
+  }
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle=rgba(C.moon,Math.min(0.7,0.25+f*0.45));
+  ctx.font='9px "PingFang SC", sans-serif';
+  ctx.fillText(f>0.75?'迷航 · 减速':'视野变差',187,TUNE.hudH+16);
   ctx.restore();
 }
 
@@ -1778,7 +1939,7 @@ const GUIDES = {
   paddle:  { label:'S2 近海', span:'触发式', anim:'paddle', kw:'划桨', keys:'点航道 / 空格',
              hint:'节拍弹出时跟着点，完成补回速度' },
   crate:   { label:'S2 近海', span:'货箱', anim:'crate', kw:'打捞', keys:'按住货箱 / F',
-             hint:'让指针停在绿区，拉上船得 1 货' },
+             hint:'绿区收绳；船别横移，绳会断' },
   ballast: { label:'S3 外海', span:'大浪', anim:'ballast', kw:'压舱', keys:'亮起按 / S ↓',
              hint:'按钮亮起时点一下，抬艏避大浪' },
   pirate:  { label:'S3 外海', span:'海盗', anim:'pirate', kw:'海盗', keys:'1 2 3',
@@ -1901,66 +2062,88 @@ function drawGuideAnim(kind,cx,cy,t){
 function drawGuide(){
   if (!G.guide) return;
   const g=G.guide, d=GUIDES[g.key]||GUIDES.steer, t=g.t;
-  ctx.fillStyle='rgba(5,10,20,0.46)'; ctx.fillRect(0,0,375,667);
-  ctx.fillStyle='rgba(7,14,24,0.94)'; roundRect(37,148,301,330,14); ctx.fill();
-  ctx.strokeStyle='rgba(200,216,232,0.22)'; ctx.lineWidth=1; roundRect(37,148,301,330,14); ctx.stroke();
+  // 底部抽屉：不遮住海面和船，拇指也够得到
+  ctx.fillStyle='rgba(5,10,20,0.34)'; ctx.fillRect(0,0,375,667);
+  ctx.fillStyle='rgba(7,14,24,0.96)'; roundRect(10,330,355,300,18); ctx.fill();
+  ctx.strokeStyle=rgba(C.lamp,0.42); ctx.lineWidth=1; roundRect(10.5,330.5,354,299,18); ctx.stroke();
+  ctx.fillStyle=rgba(C.lamp,0.55); ctx.fillRect(34,330,307,2);
   ctx.textAlign='left'; ctx.textBaseline='middle';
-  ctx.fillStyle=C.moon; ctx.font='600 14px "PingFang SC", sans-serif';
-  ctx.fillText(d.label, 56, 172);
-  ctx.textAlign='right'; ctx.fillStyle=rgba(C.moon,0.55); ctx.font='9px ui-monospace, monospace';
-  ctx.fillText(d.span, 319, 172);
-  drawGuideAnim(d.anim, 187, 240, t);
-  ctx.textAlign='center'; ctx.fillStyle=C.moon; ctx.font='600 26px "PingFang SC", sans-serif';
-  ctx.fillText(d.kw, 187, 338);
-  ctx.fillStyle=rgba(C.moon,0.62); ctx.font='11px ui-monospace, monospace';
-  ctx.fillText(d.keys, 187, 364);
-  // 一行短句：说明这个机制"干什么用的"，不是操作手册
-  ctx.fillStyle=rgba(C.moon,0.80); ctx.font='11px "PingFang SC", sans-serif';
-  ctx.fillText(d.hint, 187, 390);
+  ctx.fillStyle=C.moon; ctx.font='600 13px "PingFang SC", sans-serif';
+  ctx.fillText(d.label,200,366);
+  ctx.textAlign='right'; ctx.fillStyle=rgba(C.moon,0.5); ctx.font='9px ui-monospace, monospace';
+  ctx.fillText(d.span,345,366);
+  drawGuideAnim(d.anim,105,420,t);
+  ctx.textAlign='left'; ctx.fillStyle=C.moon; ctx.font='600 23px "PingFang SC", sans-serif';
+  ctx.fillText(d.kw,200,416);
+  ctx.fillStyle=rgba(C.lamp,0.85); ctx.font='11px ui-monospace, monospace';
+  ctx.fillText(d.keys,200,452);
+  // 一行短句：只回答"这东西干什么用"
+  ctx.textAlign='center'; ctx.fillStyle=rgba(C.moon,0.86); ctx.font='11px "PingFang SC", sans-serif';
+  ctx.fillText(d.hint,187,538);
   const p=clamp(t/g.dur,0,1);
-  ctx.fillStyle='rgba(200,216,232,0.15)'; ctx.fillRect(70,442,235,2);
-  ctx.fillStyle=rgba(C.lamp,0.7); ctx.fillRect(70,442,235*p,2);
-  ctx.textAlign='right'; ctx.fillStyle=rgba(C.moon,0.45); ctx.font='9px "PingFang SC", sans-serif';
-  ctx.fillText('跳过',319,462);
+  ctx.fillStyle='rgba(200,216,232,0.14)'; ctx.fillRect(30,590,315,2);
+  ctx.fillStyle=rgba(C.lamp,0.75); ctx.fillRect(30,590,315*p,2);
+  ctx.textAlign='right'; ctx.fillStyle=rgba(C.moon,0.45); ctx.font='16px "PingFang SC", sans-serif';
+  ctx.fillText('×',346,350);
   ctx.textAlign='left'; ctx.textBaseline='alphabetic';
 }
 
-/* ---------- 海盗问答（暂停式） ---------- */
+/* ---------- 海盗问答（暂停式）：拦船场景 + 话语带 + 选项卡 ---------- */
+const PIRATE_OPTS = { x:38, y:352, w:299, h:44, gap:8 };
 function drawPirate(){
   const p=G.pirate; if (!p) return;
-  ctx.fillStyle='rgba(5,10,20,0.78)'; ctx.fillRect(0,0,375,667);
-  ctx.fillStyle='rgba(10,18,30,0.97)'; roundRect(28,150,319,430,12); ctx.fill();
-  ctx.strokeStyle=rgba(C.lamp,0.35); ctx.lineWidth=1; roundRect(28,150,319,430,12); ctx.stroke();
+  ctx.fillStyle='rgba(5,10,20,0.66)'; ctx.fillRect(0,0,375,667);
   ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.fillStyle=C.lamp; ctx.font='600 15px "PingFang SC", sans-serif';
-  ctx.fillText('海盗拦船',187,180);
-  // 两艘船的剪影 + 缆绳
-  ctx.fillStyle=rgba(C.moon,0.16);
-  ctx.beginPath(); ctx.moveTo(118,236); ctx.lineTo(158,236); ctx.lineTo(150,254); ctx.lineTo(126,254); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(222,232); ctx.lineTo(262,232); ctx.lineTo(254,252); ctx.lineTo(230,252); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle=rgba(C.moon,0.26); ctx.lineWidth=1;
-  ctx.beginPath(); ctx.moveTo(160,240); ctx.lineTo(220,238); ctx.stroke();
-  ctx.fillStyle=C.moon; ctx.font='14px "PingFang SC", sans-serif';
-  ctx.fillText('“'+p.q.q+'”',187,300);
-  if (p.doubled){
-    ctx.fillStyle=rgba(C.danger,0.85); ctx.font='9px "PingFang SC", sans-serif';
-    ctx.fillText('他记得你好说话 · 索要加倍',187,326);
+  ctx.fillStyle=C.lamp; ctx.font='600 16px "PingFang SC", sans-serif';
+  ctx.fillText('海盗拦船',187,78);
+  ctx.fillStyle=rgba(C.moon,0.62); ctx.font='10px ui-monospace, monospace';
+  ctx.fillText(`货 ${G.cargo}  ·  水 ${Math.round(G.water)}  ·  盾 ${G.shield}`,187,112);
+  // 场景：我方小船 + 海盗船剪影，灯笼暖光，缆绳与波纹
+  ctx.fillStyle=rgba(C.moon,0.20);
+  ctx.beginPath(); ctx.moveTo(52,190); ctx.lineTo(112,190); ctx.lineTo(102,210); ctx.lineTo(62,210); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(232,172); ctx.lineTo(334,172); ctx.lineTo(320,208); ctx.lineTo(246,208); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle='rgba(225,238,250,0.7)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(284,174); ctx.lineTo(284,118); ctx.lineTo(318,166); ctx.lineTo(284,166); ctx.closePath(); ctx.stroke();
+  ctx.fillStyle=rgba(C.lamp,0.75); ctx.beginPath(); ctx.arc(330,166,7,0,TAU); ctx.fill();
+  ctx.fillStyle=rgba(C.lamp,0.18); ctx.beginPath(); ctx.arc(330,166,18,0,TAU); ctx.fill();
+  ctx.strokeStyle=rgba(C.moon,0.28); ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(112,192); ctx.lineTo(232,186); ctx.stroke();
+  for (let i=0;i<3;i++){
+    const y=220+i*8;
+    ctx.beginPath(); ctx.moveTo(20,y); ctx.quadraticCurveTo(187,y+5,355,y); ctx.stroke();
   }
+  // 撕边话语带
+  ctx.fillStyle='rgba(12,22,36,0.96)';
+  roundRect(34,248,307,78,10); ctx.fill();
+  ctx.strokeStyle=rgba(C.lamp,0.38); ctx.lineWidth=1; roundRect(34.5,248.5,306,77,10); ctx.stroke();
+  ctx.fillStyle=C.moon; ctx.font='15px "PingFang SC", sans-serif';
+  ctx.fillText('“'+p.q.q+'”',187,280);
+  if (p.doubled){
+    ctx.fillStyle=rgba(C.danger,0.9); ctx.font='10px "PingFang SC", sans-serif';
+    ctx.fillText('他记得你好说话 · 索要加倍',187,307);
+  }
+  // 选项卡：左序号 + 代价 token 在右
   p.q.opts.forEach((o,i)=>{
-    const cy=438+i*48, on=pirateOptEnabled(i);
-    ctx.fillStyle=rgba(on?C.lamp:C.moon,on?0.10:0.04);
-    roundRect(62,cy-18,250,36,8); ctx.fill();
-    ctx.strokeStyle=rgba(on?C.lamp:C.moon,on?0.45:0.16); ctx.lineWidth=1;
-    roundRect(62,cy-18,250,36,8); ctx.stroke();
-    ctx.fillStyle=rgba(C.moon,on?0.92:0.35); ctx.font='12px "PingFang SC", sans-serif';
-    ctx.fillText((i+1)+'  '+o.label,187,cy);
+    const y=PIRATE_OPTS.y+i*(PIRATE_OPTS.h+PIRATE_OPTS.gap), on=pirateOptEnabled(i);
+    ctx.fillStyle=rgba(on?C.lamp:C.moon,on?0.10:0.03);
+    roundRect(PIRATE_OPTS.x,y,PIRATE_OPTS.w,PIRATE_OPTS.h,8); ctx.fill();
+    ctx.strokeStyle=rgba(on?C.lamp:C.moon,on?0.50:0.16); ctx.lineWidth=1;
+    roundRect(PIRATE_OPTS.x+0.5,y+0.5,PIRATE_OPTS.w-1,PIRATE_OPTS.h-1,8); ctx.stroke();
+    ctx.fillStyle=rgba(on?C.lamp:C.moon,0.85); ctx.font='600 12px ui-monospace, monospace';
+    ctx.fillText(String(i+1),PIRATE_OPTS.x+22,y+PIRATE_OPTS.h/2);
+    ctx.textAlign='left'; ctx.fillStyle=rgba(C.moon,on?0.95:0.38);
+    ctx.font='12px "PingFang SC", sans-serif';
+    ctx.fillText(pirateCostLabel(o,p.doubled),PIRATE_OPTS.x+44,y+PIRATE_OPTS.h/2);
+    ctx.textAlign='right'; ctx.fillStyle=rgba(C.moon,0.34); ctx.font='8px ui-monospace, monospace';
+    ctx.fillText(on?'可选':'不足',PIRATE_OPTS.x+PIRATE_OPTS.w-14,y+PIRATE_OPTS.h/2);
+    ctx.textAlign='center';
   });
   if (p.result){
-    ctx.fillStyle=rgba(C.lamp,0.9); ctx.font='12px "PingFang SC", sans-serif';
-    ctx.fillText(p.result.text,187,410);
+    ctx.fillStyle=rgba(C.lamp,0.92); ctx.font='12px "PingFang SC", sans-serif';
+    ctx.fillText(p.result.text,187,550);
   }
-  ctx.fillStyle=rgba(C.moon,0.42); ctx.font='9px ui-monospace, monospace';
-  ctx.fillText('1 / 2 / 3',187,558);
+  ctx.fillStyle=rgba(C.moon,0.38); ctx.font='9px ui-monospace, monospace';
+  ctx.fillText('1 / 2 / 3',187,600);
   ctx.textAlign='left'; ctx.textBaseline='alphabetic';
 }
 
@@ -3121,6 +3304,8 @@ function drawParticles2D(){
   }
 }
 function renderUI(){
+  const blur=G.fogLevel*3;
+  glCanvas.style.filter = blur>0.05 ? `blur(${blur.toFixed(2)}px)` : 'none';
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,VW,VH);
   ctx.save();
@@ -3137,6 +3322,7 @@ function renderUI(){
   drawCrateUI();
   if (playingUI){ drawLookBeam(); drawBeat(); drawWind(); }
   drawVignette();
+  if (playingUI) drawMissFog();
   if (G.state==='playing') drawControls();
   if (G.state==='playing') drawHUD();
   drawToasts();
@@ -3251,6 +3437,7 @@ function render2D(){
   drawWaveCrest();
   drawLights();
   drawFog();
+  drawMissFog();
 
   // 浪（压舱可视化）
   if (G.seg>=2){
@@ -3298,11 +3485,7 @@ const STEP=1/60;
 let acc=0, last=performance.now();
 function step(dt){
   if (G.userPaused) return;
-  // 排队的引导（港口/里程碑可能撞在一起）：前一张结束后 0.35s 再弹下一张
-  if (!G.guide && G.guideNext && G.state==='playing' && !G.dbgSkipGuide){
-    G.guideWait -= dt;
-    if (G.guideWait<=0){ const k=G.guideNext; G.guideNext=null; startGuide(k); }
-  }
+  stepFlow(dt);
   if (G.guide){
     G.guide.t += dt;
     G.time += dt;
@@ -3411,14 +3594,20 @@ window.__DBG = {
       reel:!!G.reelCrate, ballastBtn:ballastBtnOn(), lookBtn:lookBtnOn(),
       paddleEv:G.paddleEv?{kind:G.paddleEv.kind, hits:G.paddleEv.hits,
         need:G.paddleEv.need, t:+G.paddleEv.t.toFixed(2), holdT:+G.paddleEv.holdT.toFixed(2),
-        holdHeld:!!G.paddleEv.holdHeld}:null,
+        holdHeld:!!G.paddleEv.holdHeld, firstTime:+G.paddleEv.firstTime.toFixed(3)}:null,
       paddleCool:+G.paddleCool.toFixed(2), paddleNextS:+G.paddleNextS.toFixed(1),
+      paddleGateS:+G.paddleGateS.toFixed(1), slowT:+G.slowT.toFixed(2),
+      pendingPaddle:G.flow.pendingPaddle, modal:modalBusy(), grace:+G.flow.grace.toFixed(2),
       waveIndex:G.waveIndex, bigWave:G.bigWave, waveWarn:+G.waveWarn.toFixed(2),
       ballastT:+G.ballastT.toFixed(2), ballastCool:+G.ballastCool.toFixed(2),
       pirate:G.pirate?{q:G.pirate.q.q, doubled:G.pirate.doubled,
         result:G.pirate.result?G.pirate.result.text:null,
-        opts:G.pirate.q.opts.map((o,i)=>({label:o.label,on:pirateOptEnabled(i)}))}:null,
+        opts:G.pirate.q.opts.map((o,i)=>({label:pirateCostLabel(o,G.pirate.doubled),
+          debuff:o.debuff||null, on:pirateOptEnabled(i)}))}:null,
       pirateNext:+G.pirateNext.toFixed(1), grudge:G.grudge, greed:G.greed,
+      piratePool:PIRATES.length, pirateAsked:G.pirateAsked.slice(),
+      pendingPirate:!!G.flow.pendingPirate, pendingGuideKey:G.flow.pendingGuideKey,
+      fogLevel:+G.fogLevel.toFixed(3), fogL:+G.fogL.toFixed(2), fogR:+G.fogR.toFixed(2),
       debuffs:Object.assign({},G.debuffs), melody:MELODY[G.seg].slice()
     };
   },
@@ -3457,6 +3646,7 @@ window.__DBG = {
   clearEnt(){ for (const p of parts) p.alive=false; for (const r of reefs) r.alive=false;
     for (const l of lights) l.alive=false; for (const c of crates) c.alive=false;
     G.lightning=0; G.flash=0; G.reelCrate=null; },
+  noReef(){ for (const r of reefs) r.alive=false; G.spawnS=1e9; G.decorS=1e9; },
   reefInfo(){ return reefs.filter(r=>r.alive).map(r=>({s:+r.s.toFixed(2), X:+r.X.toFixed(2),
     hw:+r.hw.toFixed(2), hgt:+r.hgt.toFixed(2), decor:!!r.decor, passed:!!r.passed,
     variant:r.variant|0})); },
@@ -3487,15 +3677,24 @@ window.__DBG = {
   seed(n){ _seed = (n>>>0) || 1; },
   freeze(t){ G.time=t; G.paused=true; },
   // v3.2 调试钩子
-  paddleEvent(kind){ startPaddleEvent(kind); return G.paddleEv?G.paddleEv.kind:null; },
+  paddleEvent(kind){ startPaddleEvent(kind,1); return G.paddleEv?G.paddleEv.kind:null; },
+  armPaddle(){ G.paddleGateS=G.dist; G.paddleNextS=G.dist+TUNE.paddleEvent.intervalS; G.paddleCool=0; },
   paddleTap(side){ if (G.paddleEv) paddleEventTap(side||'C'); else tapLane(187,side||'C'); inputStep(STEP); },
   paddleSetTime(t){ if (G.paddleEv) G.paddleEv.t=t; },
   paddleHold(v){ keySpace=!!v; inputStep(STEP); },
   paddleNotes(){ return G.paddleEv?G.paddleEv.notes.map(n=>({time:+n.time.toFixed(3),side:n.side,hold:!!n.hold,state:n.state})):[]; },
   setTime(t){ G.time=t; },
   pirate(){ openPirate(); return !!G.pirate; },
-  pirateOff(){ G.pirate=null; G.pirateNext=1e9; G.pirateGuideDone=true;
+  pirateOff(){ G.pirate=null; G.pirateNext=1e9; G.pirateGuideDone=true; G.flow.pendingPirate=false;
     if (G.state==='pirate') G.state='playing'; },
+  pirateSamples(n){ const out=[]; for (let i=0;i<(n|0);i++){
+    G.pirate=null; G.state='playing'; G.flow.grace=0; openPirate();
+    if (G.pirate) out.push(G.pirate.q.q+'|'+G.pirate.q.opts.map(o=>o.label).join(','));
+  } G.pirate=null; return out; },
+  setFog(v,l,r){ G.fogLevel=clamp(v,0,1); G.fogL=l||0; G.fogR=r||0; },
+  missLight(side){ const h0=G.hull;
+    spawn(lights,{ s:G.dist-0.1, X:side==='L'?-1.6:1.6, side, lit:false, phase:0, passed:false });
+    step(STEP); return {h0, h1:G.hull, fog:+G.fogLevel.toFixed(3), side}; },
   pirateChoose(i){ pirateChoose(i|0); },
   pirateTick(sec){ let t=0; while(t<sec && G.state==='pirate'){ step(STEP); t+=STEP; } },
   setWave(i,p){ G.waveIndex=i|0; G.bigWave=(G.waveIndex%TUNE.ballast.bigEvery)===TUNE.ballast.bigEvery-1;
