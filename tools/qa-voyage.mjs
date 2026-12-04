@@ -141,6 +141,8 @@ try {
   const pd0 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).dist;
   await ev('__DBG.tick(1)');
   const ps = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
+  // 暂停菜单里的说明面板也要真的渲染一帧，避免只有手点时才发现色值错误
+  await ev('__DBG.help(true)'); await sleep(100); await ev('__DBG.help(false)');
   await ev('__DBG.setPause(false)');
   log(ps.paused && Math.abs(ps.dist-pd0)<1e-6, 'V13 暂停冻结航程', `dist ${pd0.toFixed(2)}->${ps.dist.toFixed(2)}`);
 
