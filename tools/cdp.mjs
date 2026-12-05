@@ -17,9 +17,9 @@ export async function launchBrowser(opts = {}) {
   const udir = fs.mkdtempSync(path.join(os.tmpdir(), 'wbqa-'));
   const args = [
     '--headless=new', '--no-first-run', '--no-default-browser-check',
-    '--disable-gpu', '--disable-extensions', '--mute-audio',
+    ...(opts.gpu ? [] : ['--disable-gpu']), '--disable-extensions', '--mute-audio',
     '--remote-debugging-port=0', `--user-data-dir=${udir}`,
-    '--window-size=1280,800', 'about:blank'
+    '--window-size=1280,800', ...(opts.args || []), 'about:blank'
   ];
   const proc = spawn(exe, args, { stdio: 'ignore' });
   const portFile = path.join(udir, 'DevToolsActivePort');

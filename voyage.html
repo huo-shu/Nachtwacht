@@ -17,6 +17,7 @@
 <body>
 <canvas id="gl"></canvas>
 <canvas id="cv"></canvas>
+<audio id="bgm" src="./assets/pirates-march.mp3" loop preload="auto"></audio>
 <script>
 (() => {
 'use strict';
@@ -90,12 +91,22 @@ const C = {
   fog: 'rgba(180,200,220,0.18)'
 };
 
+/* 终点灯塔：固定在航线尽头右侧的礁岛上，只做视觉地标，不参与碰撞。 */
+const LH = { s: TUNE.dist.total + 6, X: 4.4, h: 10, r: 1.8 };
+
 /* ============================================================
    2. 工具
    ============================================================ */
 const clamp = (v,a,b) => v<a?a:(v>b?b:v);
 const lerp  = (a,b,t) => a+(b-a)*t;
 let _seed = 20261203;
+// ?seed=N 固定随机源（只替换播种来源，不改任何玩法数值）；缺省仍按时间播种
+const URL_SEED = (()=>{ try{
+  const v = new URLSearchParams(location.search).get('seed');
+  if (v===null || v==='') return null;
+  const n = parseInt(v,10);
+  return Number.isFinite(n) ? ((n>>>0)||1) : null;
+}catch(e){ return null; } })();
 function srand(){ _seed = (_seed*1664525 + 1013904223) >>> 0; return _seed/4294967296; }
 const rnd   = (a,b) => a+srand()*(b-a);
 const TAU   = Math.PI*2;
@@ -106,12 +117,32 @@ function mixHex(a,b,t){ const A=hex2rgb(a),B=hex2rgb(b);
 function rgba(hex,a){ const [r,g,b]=hex2rgb(hex); return `rgba(${r},${g},${b},${a})`; }
 
 /* ============================================================
-   3. 音频 — ZzFX 内联（零音频文件）+ 程序化环境声 + 号子 BGM
+   3. 音频 — 音效通过 ZzFX 合成，环境声程序化生成；
+      背景乐由 <audio> 元素常规播放（加勒比海盗进行曲，低音质版）。
       关键约束（TECH §4.4）：performance.now() 是主时钟，音频只做播放。
    ============================================================ */
-let ac=null, master=null, noiseBuf=null, oceanNode=null, windNode=null, oceanGain=null, windGain=null;
+let ac=null, master=null, sfxBus=null, noiseBuf=null, oceanNode=null, windNode=null, oceanGain=null, windGain=null;
 let muted = false;
+const bgmEl = document.getElementById('bgm');
+if (bgmEl) bgmEl.volume = 0.46;
+let musicStarted = false;
+/* 速度越快，背景乐相对越响：低速 0.30 → 巡航 0.46 → 上限 0.68 */
+const BGM_VOL = { slow:0.30, cruise:0.46, fast:0.68 };
+function syncMusicVolume(){
+  if (!bgmEl) return;
+  const sp = clamp(G.speed, TUNE.speed.min, TUNE.speed.max);
+  const v = sp<=TUNE.speed.cruise
+    ? lerp(BGM_VOL.slow, BGM_VOL.cruise, (sp-TUNE.speed.min)/(TUNE.speed.cruise-TUNE.speed.min))
+    : lerp(BGM_VOL.cruise, BGM_VOL.fast, (sp-TUNE.speed.cruise)/(TUNE.speed.max-TUNE.speed.cruise));
+  if (Math.abs(bgmEl.volume-v) > 0.005) bgmEl.volume = v;
+}
 
+function startMusic(){
+  if (!bgmEl || musicStarted) return;
+  musicStarted = true;
+  bgmEl.muted = muted;
+  bgmEl.play().catch(()=>{ musicStarted = false; });
+}
 function ensureAudio(){
   if (ac){ if (ac.state==='suspended') ac.resume().catch(()=>{}); return; }
   try {
@@ -119,6 +150,7 @@ function ensureAudio(){
     if (!AC) return;
     ac = new AC();
     master = ac.createGain(); master.gain.value = 0.32; master.connect(ac.destination);
+    sfxBus = ac.createGain(); sfxBus.gain.value = 0.5; sfxBus.connect(master);
     // 预生成 2 秒白噪声，循环复用（海浪 / 风）
     noiseBuf = ac.createBuffer(1, ac.sampleRate*2, ac.sampleRate);
     const d = noiseBuf.getChannelData(0);
@@ -127,8 +159,8 @@ function ensureAudio(){
   } catch(e){ ac=null; }
   if (ac && ac.state==='suspended') ac.resume().catch(()=>{});
 }
-addEventListener('pointerdown', ensureAudio, { once:false, passive:true });
-addEventListener('keydown', ensureAudio, { once:false });
+addEventListener('pointerdown', ()=>{ ensureAudio(); startMusic(); }, { once:false, passive:true });
+addEventListener('keydown', ()=>{ ensureAudio(); startMusic(); }, { once:false });
 
 // ZzFX 生成器（Frank Force, MIT，压缩自官方算法，无外部依赖）
 function zzfxG(v=1,r=.05,frequency=220,attack=0,sustain=0,release=.1,shape=0,shapeCurve=1,
@@ -183,7 +215,7 @@ function zzfx(...p){
     const data=zzfxG(...p); if (!data.length) return;
     const buf=ac.createBuffer(1,data.length,ac.sampleRate);
     buf.getChannelData(0).set(data);
-    const src=ac.createBufferSource(); src.buffer=buf; src.connect(master); src.start();
+    const src=ac.createBufferSource(); src.buffer=buf; src.connect(sfxBus||master); src.start();
   } catch(e){}
 }
 
@@ -204,33 +236,7 @@ const SFX = {
 };
 function sfx(name){ const p=SFX[name]; if (p) zzfx(...p); }
 
-/* v3.2 旋律层：公有领域《卡农》动机 + 原创 3-5-6-5-3-2 hook。
-   全部由 WebAudio 合成，无音频文件；音量低于节拍判定音。 */
-const midiHz = m => 440*Math.pow(2,(m-69)/12);
-const MELODY = [
-  [66,69,71,69,66,64,62,64],            // S1 原创 hook 356532（D 大调）
-  [66,69,71,69,66,64,66,69],            // S2 hook 加切分尾音
-  [74,73,71,66,69,68,66,62],            // S3 卡农主题（PD，D 大调简化）
-  [62,66,69,73,71,69,66,64],            // S4 卡农动机上行变奏
-  [66,69,71,74,73,71,69,66]             // S5 hook 高潮变形
-];
-function themeNote(freq, when, dur, vol, type){
-  if (!ac || muted || ac.state!=='running') return;
-  try{
-    const o=ac.createOscillator(), g=ac.createGain();
-    o.type=type||'triangle'; o.frequency.value=freq;
-    g.gain.setValueAtTime(0.0001,when);
-    g.gain.exponentialRampToValueAtTime(vol,when+0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001,when+dur);
-    o.connect(g).connect(master); o.start(when); o.stop(when+dur+0.02);
-  }catch(e){}
-}
-function playTheme(kind){
-  if (!ac || ac.state!=='running') return;
-  const seq=kind==='canon'?[74,73,71,66,69,68,66,62]:MELODY[0];
-  const t0=ac.currentTime+0.05;
-  seq.forEach((m,i)=>themeNote(midiHz(m),t0+i*0.26,0.42,0.055,i%2?'triangle':'sine'));
-}
+/* 背景乐不再由 WebAudio 合成：统一交给上方的 <audio> 元素循环播放。 */
 
 function startAmbience(){
   if (!ac || oceanNode) return;
@@ -255,32 +261,6 @@ function setAmbience(seg, waveH, dist){
   const t=ac.currentTime;
   oceanGain.gain.setTargetAtTime(clamp(0.05+waveH/600,0.05,0.18), t, 0.4);
   windGain.gain.setTargetAtTime(clamp(dist/3000*0.12,0,0.12), t, 0.5);
-}
-
-// 号子 BGM：固定步长驱动的程序化音序器，BPM = 难度曲线（DESIGN §7.3）
-const BGM = {
-  step:0, acc:0, beatLen:0,
-  // 每段的编制层数：低音 / 桨鼓 / 弦乐 / 不和谐 / 失真 / 旋律
-  layers: [ [1,0,0,0,0,1], [1,1,0,0,0,1], [1,1,1,0,0,1], [1,1,1,1,0,1], [1,1,1,1,1,1] ]
-};
-function bgmTick(dt, seg){
-  if (!ac || ac.state!=='running' || muted) return;
-  const beatLen = 60/SEGS[seg].bpm*0.75; // 6/8 的拍长
-  BGM.acc += dt;
-  while (BGM.acc >= beatLen){
-    BGM.acc -= beatLen;
-    const s=BGM.step%8, L=BGM.layers[seg];
-    if (L[0] && s%2===0) zzfx(undefined,undefined,55+s%4*4,.02,.12,.3,1,1.4);       // 低音提琴
-    if (L[1] && s%2===1) zzfx(undefined,undefined,150,.005,.02,.09,3,1.2,undefined,undefined,undefined,undefined,undefined,undefined,undefined,.4);   // 桨鼓
-    if (L[2] && s===0)   zzfx(undefined,undefined,220,.08,.35,.5,0,1.1,undefined,undefined,undefined,undefined,undefined,undefined,undefined,.2);     // 弦乐长音
-    if (L[3] && s===4)   zzfx(undefined,undefined,233,.01,.08,.16,2,1.3);             // 小二度不和谐
-    if (L[4] && s%2===1) zzfx(undefined,undefined,660,.005,.01,.06,4,1.9,undefined,undefined,undefined,undefined,undefined,undefined,undefined,.3,undefined,.5); // 失真点缀
-    if (L[5]){
-      const m=MELODY[seg][s%MELODY[seg].length];
-      zzfx(0.055,undefined,midiHz(m),0.012,0.06,0.20,0,1.25,undefined,undefined,undefined,undefined,undefined,undefined,undefined,0.5);
-    }
-    BGM.step++;
-  }
 }
 
 /* ============================================================
@@ -559,7 +539,8 @@ const G = {
   // v3.2 新状态
   paddleEv:null, paddleCool:0, lowSpeedT:0, lastSpeed:TUNE.speed.base, paddleNextS:0,
   paddleGateS:0, wreckAt:null, slowT:0, pendingPaddle:null,
-  paddleLesson:0, paddleResumeSpeed:8, resumeInvuln:0, paddleKeyDown:[false,false,false,false],
+  paddleLesson:0, paddleCycle:null, paddleCycleIdx:0, paddleLastKind:null,
+  paddleResumeSpeed:8, resumeInvuln:0, paddleKeyDown:[false,false,false,false],
   dbgNormalPaddle:false,
   waveIndex:0, bigWave:false, waveWarn:0, warned:false, ballastT:0, ballastCool:0,
   pirate:null, pirateNext:TUNE.pirate.first, pirateGuideDone:false, grudge:0, greed:0, debuffs:{},
@@ -597,6 +578,7 @@ function resetWorld(){
   G.wavePhase=0; G.beatPhase=0; G.dryTimer=0;
   G.windSide='L'; G.windT=0; G.lookT=0; G.warnPulse=0; G.lightning=0;
   G.paddleEv=null; G.paddleCool=0; G.lowSpeedT=0; G.lastSpeed=G.speed;
+  G.paddleCycle=null; G.paddleCycleIdx=0; G.paddleLastKind=null;
   G.paddleGateS=G.dist+TUNE.paddleEvent.first;
   const PL=TUNE.paddleEvent.lessons;
   G.paddleNextS=(G.paddleLesson<PL.length)
@@ -613,7 +595,7 @@ function resetWorld(){
            pendingPaddle:null, grace:0 };
 }
 function startRun(){
-  _seed = (Date.now() ^ (G.runs*2654435761)) >>> 0;
+  _seed = URL_SEED!==null ? URL_SEED : ((Date.now() ^ (G.runs*2654435761)) >>> 0);
   G.state='playing'; G.time=0; G.dist=0; G.seg=0;
   G.speed=TUNE.speed.base; G.water=100; G.hull=5; G.cargo=0; G.shield=0;
   G.ship.x=187; G.ship.roll=0; G.ship.pitch=0;
@@ -771,18 +753,37 @@ function makePaddleChart(kind, tutorial){
   }
   return notes;
 }
+/* 四种模式"随机洗牌 + 逐个轮询"：每轮四个各出现一次，轮与轮之间重新洗牌，
+   且新一轮开头不与上一轮结尾同种，避免连着两把一样的谱面。 */
+function refillPaddleCycle(){
+  const pool=['tap','hold','slide','double'];
+  for (let i=pool.length-1;i>0;i--){
+    const j=(srand()*(i+1))|0; const t=pool[i]; pool[i]=pool[j]; pool[j]=t;
+  }
+  if (pool[0]===G.paddleLastKind){ const t=pool[0]; pool[0]=pool[1]; pool[1]=t; }
+  G.paddleCycle=pool; G.paddleCycleIdx=0;
+}
+function nextPaddleKind(){
+  if (!G.paddleCycle || G.paddleCycleIdx>=G.paddleCycle.length) refillPaddleCycle();
+  const k=G.paddleCycle[G.paddleCycleIdx++];
+  G.paddleLastKind=k;
+  return k;
+}
 function startPaddleEvent(kind, force){
   if (G.state!=='playing' || G.userPaused || G.paddleEv || G.water<=0) return;
   if (!force && modalBusy()) return;
   if (!force && (G.paddleCool>0 || G.dist<G.paddleGateS)) return;
   const T=TUNE.paddleEvent, L=T.lessons;
+  const lessonIdx=G.paddleLesson;
+  const tutorial=!kind && lessonIdx<L.length;
   let k=kind;
   if (!k){
     if (DBG_PADDLE && ['tap','hold','slide','double'].indexOf(DBG_PADDLE)>=0) k=DBG_PADDLE;
-    else if (G.paddleLesson<L.length) k=L[G.paddleLesson][1];
-    else k=['tap','hold','slide','double'][(srand()*4)|0];
+    else if (tutorial) k=L[lessonIdx][1];
+    else k=nextPaddleKind();
   }
-  const tutorial=!kind && G.paddleLesson<L.length;
+  // 教学卡在"失败就重来"会让玩家一直看到同一种谱面；无论成败都推进教学序号
+  if (tutorial) G.paddleLesson++;
   const notes=makePaddleChart(k,tutorial);
   const last=notes[notes.length-1];
   const endT=last.time+(last.dur||0)+0.6;
@@ -870,16 +871,15 @@ function finishPaddleEvent(ok){
   if (ok){
     G.slowT=0;
     G.speed=Math.max(G.speed,TUNE.speed.cruise);
-    G.paddleLesson++;
     G.paddleNextS=G.paddleLesson<TUNE.paddleEvent.lessons.length
       ? Math.max(G.dist+120,TUNE.paddleEvent.lessons[G.paddleLesson][0])
       : G.dist+TUNE.paddleEvent.intervalS;
-    pushToast('划桨完成 +速度','#9FD8F0'); sfx('perfect');
+    pushToast('划桨完成 · 速度回升','#9FD8F0'); sfx('perfect');
   } else {
     G.speed=Math.max(TUNE.speed.min,G.speed*0.8);
     G.slowT=Math.max(G.slowT,TUNE.paddleEvent.failSlowT);
     G.paddleNextS=G.dist+260;
-    pushToast('划桨失败 -速度','#FFB0B8'); sfx('lookHit');
+    pushToast('划桨失败 · 速度下降','#FFB0B8'); sfx('lookHit');
   }
 }
 
@@ -904,7 +904,7 @@ function lookout(side){
     hit.lit=true; G.lookHits++; sfx('look');
     if (s==='L') G.fogL=Math.max(0,G.fogL-1.0); else G.fogR=Math.max(0,G.fogR-1.0);
     G.fogLevel=Math.max(0,G.fogLevel-0.25);
-    pushToast('雾 -','#9FD8F0');
+    pushToast('雾气消散','#9FD8F0');
     const p=lightScreen(hit);
     if (p) burst(p.x,p.y,6,C.moon,90,0.5,60);
     if (G.cargo<TUNE.res.cargo && liveCrateCount()<TUNE.crate.maxAlive &&
@@ -1050,7 +1050,6 @@ function stepWorld(dt){
   // 天色 / 波高
   G.waveH = storm ? TUNE.storm.waveH : (seg===2?lerp(20,60,clamp((G.dist-1100)/800,0,1)):20);
   setAmbience(seg,G.waveH,G.dist);
-  bgmTick(dt,seg);
   // 距离推进海况生成
   stepReefs(dt,seg,storm);
   stepLights(dt,seg,storm);
@@ -1064,7 +1063,7 @@ function stepWorld(dt){
   if (G.dist>=2900) G.lighthouse=clamp((G.dist-2900)/100,0,1);
   // 终点
   if (G.dist>=TUNE.dist.total && G.state==='playing'){
-    G.state='result'; G.result='抵达'; G.best=Math.max(G.best,G.dist); writeSave(); sfx('arrive'); playTheme('canon');
+    G.state='result'; G.result='抵达'; G.best=Math.max(G.best,G.dist); writeSave(); sfx('arrive');
   }
 }
 
@@ -1336,7 +1335,7 @@ const PIRATES = [
     { label:'沉默', nothing:true, text:'无趣，他掉头走了' } ] },
   { q:'护盾借我看看。', opts:[
     { label:'交 1 盾', costShield:1, text:'他收下护盾' },
-    { label:'拒绝', debuff:'rope', grudge:1, text:'绳结被松：收绳更难 30s' } ] },
+    { label:'拒绝', debuff:'rope', grudge:1, text:'收绳更难 30s' } ] },
   { q:'前面灯塔还亮吗？', opts:[
     { label:'亮着', nothing:true, text:'他信了，放行' },
     { label:'灭了', debuff:'fog', text:'他故意搅起浓雾 30s' },
@@ -1350,7 +1349,7 @@ const PIRATES = [
     { label:'挑衅', debuff:'headwind', grudge:1, text:'逆风 30s' } ] },
   { q:'分我半瓶水。', opts:[
     { label:'给 20 水', costWater:20, text:'他接过水瓢离开' },
-    { label:'不给', debuff:'rope', grudge:1, text:'绳结被松 30s' } ] },
+    { label:'不给', debuff:'rope', grudge:1, text:'收绳更难 30s' } ] },
   { q:'要不要合伙？', opts:[
     { label:'答应', greed:1, nothing:true, text:'他记住你好说话' },
     { label:'拒绝', debuff:'headwind', grudge:1, text:'逆风 30s' },
@@ -1364,7 +1363,7 @@ const PIRATES = [
     { label:'胡指方向', debuff:'fog', grudge:1, text:'他搅起浓雾 30s' } ] },
   { q:'昨晚的鼓点是谁打的？', opts:[
     { label:'是我', nothing:true, text:'他笑笑，放你走' },
-    { label:'是水手', debuff:'rope', text:'绳结被松 30s' },
+    { label:'是水手', debuff:'rope', text:'收绳更难 30s' },
     { label:'不回答', debuff:'headwind', grudge:1, text:'逆风 30s' } ] },
   { q:'借个火。', opts:[
     { label:'给火折', nothing:true, text:'他点完烟让开' },
@@ -1375,7 +1374,7 @@ const PIRATES = [
     { label:'反驳', debuff:'leak', grudge:1, text:'漏水 30s' } ] },
   { q:'有水手愿意换班吗？', opts:[
     { label:'给 20 水安顿', costWater:20, text:'他接过水，走了' },
-    { label:'拒绝', debuff:'rope', grudge:1, text:'绳结被松 30s' } ] },
+    { label:'拒绝', debuff:'rope', grudge:1, text:'收绳更难 30s' } ] },
   { q:'护盾还能再借吗？', opts:[
     { label:'交 1 盾', costShield:1, text:'他收下护盾' },
     { label:'装没听见', nothing:true, text:'他觉得没意思' },
@@ -1392,7 +1391,7 @@ const PIRATES = [
     { label:'强行拿', debuff:'headwind', grudge:1, text:'逆风 30s' } ] },
   { q:'把帆借我挡风。', opts:[
     { label:'交 1 盾', costShield:1, text:'他拿走一面盾' },
-    { label:'拒绝', debuff:'rope', grudge:1, text:'绳结被松 30s' } ] }
+    { label:'拒绝', debuff:'rope', grudge:1, text:'收绳更难 30s' } ] }
 ];
 const DEBUFF_NAMES={ leak:'漏水', rope:'绳结松', headwind:'逆风', fog:'浓雾' };
 function pirateCostLabel(o, doubled){
@@ -1452,7 +1451,8 @@ function pirateChoose(i){
   if (o.grudge) G.grudge=Math.min(TUNE.pirate.grudgeMax,G.grudge+o.grudge);
   if (o.greed)  G.greed =Math.min(TUNE.pirate.greedMax,G.greed+o.greed);
   G.cargo=Math.max(0,G.cargo); G.water=Math.max(0,G.water); G.shield=Math.max(0,G.shield);
-  p.result={ text:o.text+(o.debuff?' · '+DEBUFF_NAMES[o.debuff]:''), t:0 };
+  const dn=o.debuff?DEBUFF_NAMES[o.debuff]:'';
+  p.result={ text:o.text+(dn && o.text.indexOf(dn)<0?' · '+dn:''), t:0 };
   sfx(o.nothing?'port':'hit');
 }
 function pirateTap(x,y){
@@ -1492,7 +1492,7 @@ function portOptEnabled(i){
   return true;
 }
 function openPort(){
-  G.state='port'; G.portIdx=-1; G.portT=0; sfx('port'); playTheme('canon');
+  G.state='port'; G.portIdx=-1; G.portT=0; sfx('port');
   G.throttle=false; G.ballast=false; G.reelHold=false;
   pointers.clear();
 }
@@ -2055,8 +2055,8 @@ const GUIDES = {
              hint:'拖动下半屏左右移动，避开礁石' },
   throttle:{ label:'S1 内湾', span:'150m', anim:'throttle', kw:'加速', keys:'按住表盘 / W ↑ Shift',
              hint:'按住表盘提速，更快但更耗淡水' },
-  paddle:  { label:'S2 近海', span:'触发式', anim:'paddle', kw:'划桨', keys:'点航道 / 空格',
-             hint:'节拍弹出时跟着点，完成补回速度' },
+  paddle:  { label:'S2 近海', span:'触发式', anim:'paddle', kw:'划桨', keys:'H J K L / 点四列',
+             hint:'节拍弹出时按对应列，完成补回速度' },
   crate:   { label:'S2 近海', span:'货箱', anim:'crate', kw:'打捞', keys:'按住货箱 / F',
              hint:'绿区收绳；船别横移，绳会断' },
   ballast: { label:'S3 外海', span:'大浪', anim:'ballast', kw:'压舱', keys:'亮起按 / S ↓',
@@ -2064,9 +2064,9 @@ const GUIDES = {
   pirate:  { label:'S3 外海', span:'海盗', anim:'pirate', kw:'海盗', keys:'1 2 3',
              hint:'答题选后果：交货 / 放行 / 中招' },
   look:    { label:'S4 雾区', span:'1900–2600m', anim:'look', kw:'瞭望', keys:'Q E',
-             hint:'光点在哪边就点哪边，漏掉掉 1 心' },
+             hint:'光点在哪边就点哪边，漏掉会起雾' },
   all:     { label:'S5 风暴', span:'2600–3000m', anim:'all', kw:'叠加', keys:'全部',
-             hint:'四种操作同时来，按住加速冲过去' }
+             hint:'四种操作同时来，按提示逐项应对' }
 };
 const SEG_KEYS = ['steer','paddle','ballast','look','all'];
 function drawGuideAnim(kind,cx,cy,t){
@@ -2291,9 +2291,9 @@ function drawHelp(){
   ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.fillStyle=C.moon; ctx.font='600 16px "PingFang SC", sans-serif';
   ctx.fillText('操作',187,140);
-  const rows=[['航向','A D ← →'],['加速','W ↑ Shift'],['划桨','弹出时点 / 空格'],
-              ['压舱','亮起按 / S ↓'],['瞭望','Q E'],['收绳','按住货箱 / F'],
-              ['海盗','1 2 3'],['暂停','Esc']];
+const rows=[['航向','A D ← →'],['加速','W ↑ Shift'],['划桨','H J K L / 点四列'],
+    ['压舱','亮起按 / S ↓'],['瞭望','Q E'],['收绳','按住货箱 / F'],
+    ['海盗','1 2 3'],['暂停','Esc']];
   rows.forEach(([k,v],i)=>{
     const y=176+i*32;
     ctx.textAlign='right'; ctx.fillStyle=rgba(C.moon,0.55); ctx.font='10px "PingFang SC", sans-serif';
@@ -2436,11 +2436,13 @@ function screenToWater(sx, sy){
   return { X: ndcX*depth*TAN_X, D, depth, z: CAM.back-D };
 }
 /* 世界 → 屏幕（仅用于节拍线等 UI 的对齐） */
-function waterToScreen(X, z){
+function waterToScreen(X, z){ return worldToScreen(X, 0, z); }
+/* 通用世界点 → 屏幕：与 m4lookAt / m4persp 同一套相机基向量 */
+function worldToScreen(x, y, z){
   const D = CAM.back - z;
-  const depth = CAM.h*SIN_P + D*COS_P;
-  const ndcX = X/(depth*TAN_X);
-  const ndcY = ((-CAM.h*COS_P + D*SIN_P)/depth)/TAN_Y;
+  const depth = D*COS_P + (CAM.h-y)*SIN_P;
+  const ndcX = x/(depth*TAN_X);
+  const ndcY = ((y-CAM.h)*COS_P + D*SIN_P)/(depth*TAN_Y);
   return { x:(ndcX+1)/2*375, y:(1-ndcY)/2*667 };
 }
 
@@ -3137,6 +3139,39 @@ function buildCrate(){
   return quadMesh(Q);
 }
 
+/* 终点灯塔：礁岛 + 红白塔身 + 灯室 + 灯罩，灯室用自发光顶点色常亮。 */
+function buildLighthouse(){
+  const Q=[];
+  const STONE=[0.16,0.17,0.19], WHITE=[0.84,0.86,0.84], RED=[0.66,0.17,0.14];
+  const DARK=[0.10,0.12,0.15], GLASS=[1.0,0.74,0.34];
+  const cyl=(y0,y1,r0,r1,col,e,seg=14)=>{
+    const A=[],B=[];
+    for (let j=0;j<seg;j++){
+      const a=j/seg*TAU, cx=Math.cos(a), cz=Math.sin(a);
+      A.push([cx*r0,y0,cz*r0]); B.push([cx*r1,y1,cz*r1]);
+    }
+    for (let j=0;j<seg;j++){
+      const k=(j+1)%seg;
+      Q.push({p:[A[j],A[k],B[k],B[j]], c:col, e:e||0,
+        ref:[(A[j][0]+B[j][0])*0.5,0,(A[j][2]+B[j][2])*0.5]});
+      Q.push({p:[[0,y1,0],B[j],B[k]], c:col, e:e||0, ref:[0,1,0]});
+    }
+  };
+  cyl(-0.7,0.2,2.6,2.2,STONE,0);                 // 礁岛基座
+  const bands=[[0.2,1.7,WHITE],[1.7,3.2,RED],[3.2,4.8,WHITE],[4.8,6.4,RED],[6.4,7.0,WHITE]];
+  bands.forEach(([a,b,col],i)=>cyl(a,b,1.55-i*0.07,1.48-i*0.07,col,0));
+  cyl(7.0,7.3,1.45,1.45,DARK,0);                  // 灯室平台
+  cyl(7.3,8.7,0.82,0.82,DARK,0);                  // 灯室框架
+  for (let j=0;j<4;j++){                          // 四面暖光玻璃
+    const a=j*Math.PI/2, x=Math.cos(a)*0.845, z=Math.sin(a)*0.845;
+    const tx=-Math.sin(a)*0.28, tz=Math.cos(a)*0.28;
+    Q.push({p:[[x-tx,7.55,z-tz],[x+tx,7.55,z+tz],[x+tx,8.45,z+tz],[x-tx,8.45,z-tz]],
+      c:GLASS, e:1.0, ref:[x,0,z]});
+  }
+  cyl(8.7,10.0,1.05,0.02,RED,0,12);               // 红色锥顶
+  return quadMesh(Q);
+}
+
 /* ============================================================
    9B-3. 管线初始化
    ============================================================ */
@@ -3166,6 +3201,7 @@ function glInit(){
     const SOLID_ATTRS=[{loc:0,size:3},{loc:1,size:3},{loc:2,size:3},{loc:3,size:1}];
     M.rocks = [0,1,2,3,4,5].map(k=>mesh(buildRockVariant(k, 1.7+k*1.31), SOLID_ATTRS));
     M.crate = mesh(buildCrate(), SOLID_ATTRS);
+    M.lighthouse = mesh(buildLighthouse(), SOLID_ATTRS);
     M.quad  = mesh(new Float32Array([-1,-1, 1,-1, -1,1, 1,-1, 1,1, -1,1]), [{loc:0,size:2}]);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.CULL_FACE);
@@ -3318,6 +3354,24 @@ function drawCrates(proj, view, pal){
   }
 }
 
+function lighthouseD(){ return SHIP_D + (LH.s - G.dist); }
+function drawLighthouse(proj, view, pal){
+  const D = lighthouseD();
+  if (D < 2 || D > 240) return;
+  P.rock.use();
+  P.rock.m4('uProj',proj); P.rock.m4('uView',view);
+  P.rock.v3a('uCamPos',[0,CAM.h,CAM.back]);
+  P.rock.v3a('uSunDir',pal.sunDir); P.rock.v3a('uSunCol',pal.sunCol);
+  P.rock.v3a('uAmbSky',pal.zenith); P.rock.v3a('uAmbSea',pal.water);
+  P.rock.v3a('uFogCol',pal.fog);
+  P.rock.f('uHaze', pal.haze*0.35); P.rock.f('uFogFar', Math.max(pal.fogFar,120));
+  P.rock.f('uLightning',G.lightning);
+  const m = m4model(LH.X, -0.1, CAM.back-D, 0, 0.25, 0, 1);
+  P.rock.m4('uModel',m);
+  gl.bindVertexArray(M.lighthouse.vao);
+  gl.drawArrays(gl.TRIANGLES, 0, M.lighthouse.count);
+}
+
 function drawShip3D(proj, view, pal){
   const w = screenToWater(G.ship.x, SHIP_ROW);
   if (!w) return;
@@ -3362,6 +3416,7 @@ function renderGL(){
   drawOcean(proj, view, pal);
   drawRocks(proj, view, pal);
   drawCrates(proj, view, pal);
+  if (!G.gallery) drawLighthouse(proj, view, pal);
   const sw = G.gallery ? null : drawShip3D(proj, view, pal);
 
   // 桅灯 + 光点（加性公告板）
@@ -3371,6 +3426,11 @@ function renderGL(){
   if (sw){
     const glow=0.75+0.25*Math.sin(G.time*3);
     drawBillboard(proj, view, sw.X, 3.15*0.72, 0.55*0.72, 0.26, [1.0,0.72,0.30], 0.85*glow);
+  }
+  const lD=lighthouseD();
+  if (lD>2 && lD<240){
+    const glow=0.82+0.18*Math.sin(G.time*2.4);
+    drawBillboard(proj, view, LH.X, 8.0, CAM.back-lD, 0.95, [1.0,0.78,0.40], 0.9*glow);
   }
   gl.depthMask(true);
   gl.disable(gl.BLEND);
@@ -3416,6 +3476,53 @@ function drawLookBeam(){
   }
 }
 
+// 终点灯塔：旋转光柱 + 灯室光晕。两条渲染路径共用，保证回退时也有"亮着的灯塔"。
+function drawLighthouseBeam(){
+  if (G.lighthouse<=0) return;
+  const D=lighthouseD(); if (D<2||D>240) return;
+  const top=worldToScreen(LH.X,8.0,CAM.back-D);
+  if (top.x<-120||top.x>495||top.y<-80||top.y>440) return;
+  const k=clamp(G.lighthouse,0,1);
+  const mid=-Math.PI/2 + 0.62*Math.sin(G.time*0.42);
+  const half=13*D2R, len=280;
+  for (const [grow,a] of [[1.55,0.035],[1.25,0.065],[1.0,0.11]]){
+    const g=ctx.createRadialGradient(top.x,top.y,6,top.x,top.y,len);
+    g.addColorStop(0,rgba(C.lamp,a*k));
+    g.addColorStop(0.55,rgba(C.lamp,a*0.4*k));
+    g.addColorStop(1,rgba(C.lamp,0));
+    ctx.fillStyle=g;
+    ctx.beginPath(); ctx.moveTo(top.x,top.y);
+    ctx.arc(top.x,top.y,len,mid-half*grow,mid+half*grow); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle=rgba(C.lamp,0.85*k);
+  ctx.beginPath(); ctx.arc(top.x,top.y,3.2,0,TAU); ctx.fill();
+}
+function drawLighthouse2D(){
+  const D=lighthouseD(); if (D<2||D>240) return;
+  const z=CAM.back-D;
+  const base=worldToScreen(LH.X,0,z), top=worldToScreen(LH.X,LH.h,z);
+  const depth=D*COS_P+CAM.h*SIN_P;
+  const hw=1.5/(depth*TAN_X)*187;
+  if (base.x+hw<0||base.x-hw>375) return;
+  ctx.fillStyle='#141A22';
+  ctx.beginPath(); ctx.ellipse(base.x,base.y,hw*1.7,hw*0.5,0,0,TAU); ctx.fill();
+  const cx=(base.x+top.x)*0.5, yL=lerp(base.y,top.y,0.72);
+  const bands=[[0,0.2,'#D8DADD'],[0.2,0.4,'#A62E28'],[0.4,0.6,'#D8DADD'],[0.6,0.72,'#A62E28']];
+  for (const [a,b,col] of bands){
+    const y0=lerp(base.y,top.y,a), y1=lerp(base.y,top.y,b);
+    const w0=lerp(hw,hw*0.62,a), w1=lerp(hw,hw*0.62,b);
+    ctx.fillStyle=col;
+    ctx.beginPath(); ctx.moveTo(cx-w0,y0); ctx.lineTo(cx+w0,y0);
+    ctx.lineTo(cx+w1,y1); ctx.lineTo(cx-w1,y1); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle='#202630'; ctx.fillRect(cx-hw*1.15,yL-1.5,hw*2.3,3);
+  ctx.fillStyle='#1A2029'; ctx.fillRect(cx-hw*0.72,top.y+5,hw*1.44,yL-top.y-6);
+  ctx.fillStyle=C.lamp; ctx.fillRect(cx-hw*0.5,top.y+7,hw*1.0,yL-top.y-10);
+  ctx.fillStyle='#8C2D27';
+  ctx.beginPath(); ctx.moveTo(cx-hw*0.9,top.y+5); ctx.lineTo(cx+hw*0.9,top.y+5);
+  ctx.lineTo(cx,top.y-3); ctx.closePath(); ctx.fill();
+}
+
 function drawParticles2D(){
   for (const p of parts) if (p.alive){
     ctx.fillStyle=rgba(p.color,clamp(p.life/p.max,0,1));
@@ -3439,6 +3546,7 @@ function renderUI(){
   drawWaveCrest();
   drawLights();
   drawCrateUI();
+  drawLighthouseBeam();
   if (playingUI){ drawLookBeam(); drawWind(); }
   drawVignette();
   if (playingUI) drawMissFog();
@@ -3516,12 +3624,9 @@ function render2D(){
   // 极轻的全屏倾向，保证整体可辨但不压掉礁石/船
   ctx.fillStyle=rgba(skyCol,0.08); ctx.fillRect(0,340,375,327);
 
-  // 灯塔光柱
-  if (G.lighthouse>0){
-    ctx.fillStyle=rgba(C.moon,0.05+0.12*G.lighthouse);
-    ctx.beginPath(); ctx.moveTo(340,48); ctx.lineTo(375-100*G.lighthouse,180);
-    ctx.lineTo(375,180); ctx.closePath(); ctx.fill();
-  }
+  // 终点灯塔：回退层也要看得见亮着的塔与扫动的光柱
+  drawLighthouse2D();
+  drawLighthouseBeam();
 
   // 航道区 / 船区分界
   ctx.strokeStyle=rgba(C.moon,0.10); ctx.lineWidth=1;
@@ -3605,6 +3710,7 @@ const STEP=1/60;
 let acc=0, last=performance.now();
 function step(dt){
   if (G.userPaused) return;
+  syncMusicVolume();
   stepFlow(dt);
   if (G.guide){
     G.guide.t += dt;
@@ -3617,7 +3723,6 @@ function step(dt){
   if (G.state==='paddle'){
     G.time+=dt;
     stepPaddleEvent(dt);
-    bgmTick(dt,G.seg);
     stepFx(dt);
     return;
   }
@@ -3705,7 +3810,7 @@ window.__DBG = {
   ready:true,
   snapshot(){
     return {
-      state:G.state, dist:G.dist, seg:G.seg, bpm:bpm(),
+      state:G.state, dist:G.dist, seg:G.seg, bpm:bpm(), seed:_seed, urlSeed:URL_SEED,
       water:G.water, waterMax:waterMax(), hull:G.hull, cargo:G.cargo, shield:G.shield,
       speed:G.speed, pitch:G.ship.pitch/D2R,
       roll:G.ship.roll/D2R, x:G.ship.x, ballast:G.ballast,
@@ -3739,7 +3844,10 @@ window.__DBG = {
       piratePool:PIRATES.length, pirateAsked:G.pirateAsked.slice(),
       pendingPirate:!!G.flow.pendingPirate, pendingGuideKey:G.flow.pendingGuideKey,
       fogLevel:+G.fogLevel.toFixed(3), fogL:+G.fogL.toFixed(2), fogR:+G.fogR.toFixed(2),
-      debuffs:Object.assign({},G.debuffs), melody:MELODY[G.seg].slice()
+      debuffs:Object.assign({},G.debuffs),
+      audio:{ bgm:!!bgmEl, local:!!bgmEl && /^\.\/assets\//.test(bgmEl.getAttribute('src')||''),
+        volume:bgmEl?+bgmEl.volume.toFixed(2):0, sfxGain:sfxBus?sfxBus.gain.value:0,
+        masterGain:master?master.gain.value:0, playing:!!bgmEl && !bgmEl.paused }
     };
   },
   reset(){ G.state='title'; G.dist=0; G.seg=0; G.water=100; G.hull=5; G.cargo=0; G.shield=0;
@@ -3761,7 +3869,7 @@ window.__DBG = {
   setRes(p){ if ('water' in p) G.water=p.water; if ('hull' in p) G.hull=p.hull;
     if ('cargo' in p) G.cargo=p.cargo; if ('shield' in p) G.shield=p.shield;
     G.water=Math.min(G.water,waterMax()); },
-  setSpeed(v){ G.speed=v; },
+  setSpeed(v){ G.speed=v; syncMusicVolume(); },
   setPhase(p){ G.beatPhase=p; },
   pause(v){ G.paused=!!v; },
   injectTap(side){ tapQueue.push({ x: side==='L'?80:(side==='R'?290:187), side:side||'C' }); inputStep(STEP); },
@@ -3794,6 +3902,8 @@ window.__DBG = {
     keyReel=false; },
   hit(reason){ damage(reason||'测试'); },
   rockCounts(){ return M.rocks.map(m=>m.count); },
+  lighthouse(){ return { s:LH.s, X:LH.X, h:LH.h, D:+lighthouseD().toFixed(2),
+    glow:+G.lighthouse.toFixed(3), mesh:M.lighthouse?M.lighthouse.count:0 }; },
   rockBounds(k){
     const d=buildRockVariant((k|0)-1, 1.7+(k-1)*1.31);
     let mn=[1e9,1e9,1e9], mx=[-1e9,-1e9,-1e9];
@@ -3805,11 +3915,12 @@ window.__DBG = {
   portChoose(i){ choosePort(i|0); },
   portLeave(){ leavePort(); },
   throttle(v){ G.dbgThrottle=!!v; inputStep(STEP); },
-  mute(v){ muted=!!v; },
+  mute(v){ muted=!!v; if (bgmEl) bgmEl.muted=muted; },
   seed(n){ _seed = (n>>>0) || 1; },
   freeze(t){ G.time=t; G.paused=true; },
   // v3.2 调试钩子
   paddleEvent(kind){ startPaddleEvent(kind,1); return G.paddleEv?G.paddleEv.kind:null; },
+  paddleClear(){ G.paddleEv=null; G.state='playing'; G.paddleCool=0; G.flow.pendingPaddle=null; },
   normalPaddle(v){ G.dbgNormalPaddle=!!v; },
   armPaddle(){ G.paddleGateS=G.dist; G.paddleNextS=G.dist+TUNE.paddleEvent.intervalS; G.paddleCool=0; },
   noPaddle(){ G.paddleGateS=1e9; G.paddleNextS=1e9; G.paddleCool=1e9; G.lowSpeedT=0; G.flow.pendingPaddle=null; },

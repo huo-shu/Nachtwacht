@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 构建最小发布包：dist/ 只放"能双击就玩"的东西，不打 archive、不打 docs、不打工具。
-// 产物：dist/voyage.html、dist/README.txt、dist/voyage-v0.2.zip
+// 产物：dist/voyage.html、dist/assets/pirates-march.mp3、dist/README.txt、dist/voyage-<版本>.zip
 // 用法：node tools/build-dist.mjs [版本号]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,29 +24,35 @@ if (ext.length) {
 fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(dist, { recursive: true });
 fs.copyFileSync(src, path.join(dist, 'voyage.html'));
+const assets = path.join(root, 'assets');
+if (fs.existsSync(assets)) fs.cpSync(assets, path.join(dist, 'assets'), { recursive: true });
 
 const readme = `夜航 ${VERSION}
 ====================================
 
 双击 voyage.html 即可开始。无需服务器、无需联网、无需安装任何东西。
+请保持 voyage.html 与 assets 目录在一起；背景乐放在 assets/pirates-march.mp3。
 支持鼠标与触摸；竖屏 375x667 为设计基准，其它尺寸自适应。
 
 玩法
 ----
 一只手把一船货从内湾开进风暴，撑到灯塔（3000 m）。
 
-  船区（画面下半）横向拖拽 ...... 掌舵
-  航道区（画面上半）点一下 ...... 划桨 / 瞭望
-  按住 250 ms ................... 压舱（抬船头，浪峰不进水，但掉速度）
+  船区（画面下半）横向拖拽 ...... 掌舵（A D / ← →）
+  划桨弹出时 ................... H J K L 或点四列（船暂停，只处理节拍）
+  大浪按钮亮起时按一下 .......... 压舱抬艏（S / ↓），小浪无效
+  Q / E 或点航道左右 ............ 瞭望，点亮漏光处的雾
+  按住货箱或 F .................. 收绳，绿区松手
+  按住表盘或 W / ↑ / Shift ...... 加速，额外消耗淡水
 
 四个机制共享同一池淡水：它既是体力、也是货币、也是容错。
-港口 1100 m 处三选一（补给 / 修船 / 安抚），分配稀缺资源。
+港口 1100 m 处三选一（补给 / 修船 / 护盾），分配稀缺资源。
 
 技术
 ----
-单文件 HTML，零依赖、零外链、不联网、不登录、不上传任何数据。
+零依赖、零外链、不联网、不登录、不上传任何数据。
 渲染为 WebGL2 三维；设备不支持时自动回退到 Canvas2D，功能不缺失。
-存档只用 localStorage（最佳距离与信任），可随时清除。
+存档只用 localStorage（最佳距离），可随时清除。
 `;
 fs.writeFileSync(path.join(dist, 'README.txt'), readme, 'utf8');
 
@@ -55,7 +61,9 @@ fs.writeFileSync(path.join(dist, 'README.txt'), readme, 'utf8');
 const zip = path.join(dist, `voyage-${VERSION}.zip`);
 const bsdtar = process.platform === 'win32' && fs.existsSync('C:/Windows/System32/tar.exe')
   ? 'C:/Windows/System32/tar.exe' : 'tar';
-execFileSync(bsdtar, ['-a', '-c', '-f', zip, '-C', dist, 'voyage.html', 'README.txt'], { stdio: 'inherit' });
+const entries = ['voyage.html', 'README.txt'];
+if (fs.existsSync(path.join(dist, 'assets'))) entries.push('assets');
+execFileSync(bsdtar, ['-a', '-c', '-f', zip, '-C', dist, ...entries], { stdio: 'inherit' });
 
 const kb = p => (fs.statSync(p).size / 1024).toFixed(1) + ' KB';
 console.log(`voyage.html  ${kb(path.join(dist, 'voyage.html'))}`);

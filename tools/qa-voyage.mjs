@@ -318,13 +318,41 @@ try {
   const leak = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
   log(leak.hull<5, 'V30 大浪漏按进水', `hull=${leak.hull}`);
 
-  // V31 旋律层：S1 原创 hook、S3 卡农主题（PD）
+  // V31 背景乐走常规 <audio>：本地低音质 MP3，音效总线低于主输出
   await boot(100);
-  const m1 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).melody;
-  await ev('__DBG.setDist(1200)');
-  const m3 = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).melody;
-  log(JSON.stringify(m1)==='[66,69,71,69,66,64,62,64]' && m3[0]===74 && m3[1]===73,
-      'V31 原创 hook + 卡农主题旋律层', `${m1.join(',')} / ${m3.join(',')}`);
+  const au = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).audio;
+  const sfxEffective = au.sfxGain*au.masterGain;
+  log(au.bgm && au.local && au.volume>0 && sfxEffective<0.2,
+      'V31 本地背景乐与音效总线', `volume=${au.volume} sfx=${sfxEffective.toFixed(3)} master=${au.masterGain}`);
+
+  // V31b 终点灯塔：三维网格存在、站位在航线尽头、临近终点点亮
+  await ev('__DBG.setDist(2890); __DBG.tick(0.05)');
+  const lh0 = JSON.parse(await ev('JSON.stringify(__DBG.lighthouse())'));
+  await ev('__DBG.setDist(2995); __DBG.tick(0.05)');
+  const lh1 = JSON.parse(await ev('JSON.stringify(__DBG.lighthouse())'));
+  log(lh0.mesh>0 && lh0.s>3000 && lh0.glow===0 && lh1.glow>0.9 && lh1.D<30,
+      'V31b 终点亮灯灯塔建模', `mesh=${lh0.mesh} s=${lh0.s} glow ${lh0.glow}->${lh1.glow} D=${lh1.D}`);
+
+  // V31c 背景乐音量随航速提升：低速 < 巡航 < 高速
+  await ev('__DBG.setSpeed(8)');
+  const vSlow = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).audio.volume;
+  await ev('__DBG.setSpeed(12)');
+  const vCruise = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).audio.volume;
+  await ev('__DBG.setSpeed(17)');
+  const vFast = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())')).audio.volume;
+  log(vSlow<vCruise && vCruise<vFast,
+      'V31c 速度越快背景乐越响', `${vSlow} < ${vCruise} < ${vFast}`);
+
+  // V31d 划桨四型：教学按序各一次，之后洗牌轮询，每轮四种齐全且不连着同种
+  await ev('__DBG.reset(); __DBG.setDist(2000); __DBG.noPaddle(); __DBG.noReef(); __DBG.noLights(); __DBG.setRes({water:100,hull:999});');
+  const teach=[];
+  for (let i=0;i<4;i++){ teach.push(await ev('__DBG.paddleEvent()')); await ev('__DBG.paddleClear()'); }
+  const cycKinds=[];
+  for (let i=0;i<8;i++){ cycKinds.push(await ev('__DBG.paddleEvent()')); await ev('__DBG.paddleClear()'); }
+  const roundOK=[0,4].every(s=>new Set(cycKinds.slice(s,s+4)).size===4);
+  const noRepeat=cycKinds.every((k,i)=>i===0||k!==cycKinds[i-1]);
+  log(JSON.stringify(teach)==='["tap","hold","slide","double"]' && roundOK && noRepeat,
+      'V31d 划桨四型洗牌轮询', `教学=${teach.join('/')} 轮询=${cycKinds.join('/')}`);
 
   // ---- v3.3 调度与手感 ----
   // V32 撞礁降速并强制补桨
@@ -693,6 +721,33 @@ sheet.save('docs/shots/voyage-contact.png')
   await ev('__DBG.reset(); __DBG.setDist(2700); __DBG.tick(30)');
   st = JSON.parse(await ev('JSON.stringify(__DBG.snapshot())'));
   log(st.parts<=200 && st.reefs<=24 && st.lights<=12, '§4.2 对象池上限', `parts=${st.parts} reefs=${st.reefs} lights=${st.lights}`);
+
+  // ---- V70 固定种子：?seed=N 只替换随机源，世界序列可复现（ACCEPTANCE §9.4） ----
+  const seedUrl = url + '?seed=11';
+  const seedWorld = async () => {
+    await b.goto(seedUrl); await sleep(400);
+    const seeded = JSON.parse(await ev(`JSON.stringify((()=>{
+      __DBG.reset(); __DBG.start(); __DBG.setDist(900); __DBG.setRes({hull:999,water:100});
+      __DBG.tick(2.5);
+      const s=__DBG.snapshot();
+      return {urlSeed:s.urlSeed, reefs:__DBG.reefInfo()};
+    })())`));
+    const crated = JSON.parse(await ev(`JSON.stringify((()=>{
+      __DBG.reset(); __DBG.start(); __DBG.setDist(200);
+      __DBG.noReef(); __DBG.noLights(); __DBG.noPaddle();
+      __DBG.setRes({hull:999,water:100});
+      for (let i=0;i<25;i++){ __DBG.setSpeed(18); __DBG.tick(1); }
+      return {dist:+__DBG.snapshot().dist.toFixed(1), crates:__DBG.crateInfo()};
+    })())`));
+    return { seeded, crated };
+  };
+  const w1 = await seedWorld(), w2 = await seedWorld();
+  log(w1.seeded.urlSeed===11 && w2.seeded.urlSeed===11,
+    'V70 ?seed=11 入口生效', `urlSeed=${w1.seeded.urlSeed}`);
+  log(w1.seeded.reefs.length>0 && JSON.stringify(w1.seeded.reefs)===JSON.stringify(w2.seeded.reefs),
+    'V70b 同种子礁石序列一致', `${w1.seeded.reefs.length} 座 / ${w2.seeded.reefs.length} 座`);
+  log(w1.crated.crates.length>0 && JSON.stringify(w1.crated.crates)===JSON.stringify(w2.crated.crates),
+    'V70c 同种子货箱序列一致', `${w1.crated.dist}m 首箱 s=${w1.crated.crates.map(c=>c.s).join(',')}`);
 
   // ---- 回退路径：WebGL2 不可用时必须"能玩"，而不只是"能显示" ----
   // 在文档创建前劫持 getContext，让 webgl/webgl2 一律返回 null，逼出 render2D 分支。
