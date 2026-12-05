@@ -2,7 +2,11 @@
 
 > 本文件记录本仓库每个阶段**做了什么、为什么这样做、踩了什么坑**。
 > 只记对后续维护有长期价值的信息：决策依据、被推翻的判断、以及"看起来像 bug 其实是设计"的地方。
-> 详细到代码级的临时调试过程不入库（在本地 `.workbuddy-ai/memory/`）。
+> 详细到代码级的临时调试过程不入库（在本地 `.workbuddy/memory/`）。
+>
+> **归档说明（v3.5.0 交付）**：六作的验收脚本、v0.2 文档与旧截图已移入本地 `history/`
+> （不随仓库分发）。文中提到的 `qa-all.sh` / `verify-levels` / `shot.mjs` 等路径为**当时状态**，
+> 现在的仓库只保留《夜航》的 `preflight` + `qa-voyage` 两条命令。
 
 ---
 
@@ -697,3 +701,89 @@ lightInfo / crateInfo / paddleNotes）仅充当驾驶员的"视力"，等价于�
 > 完整记录见 `docs/DEMO-RECORDING.md`：目标与作弊边界、输入映射、只读视力接口、
 > 每项机制的决策算法（含压舱时序推导）、录制/合成链路、八次失败的根因与证据、
 > 可复用经验教训、复现步骤与已知限制。
+
+---
+
+## 2026-12-05 · v3.5.0（灯塔 / 音乐 / 文案）
+
+### 改动
+
+1. **终点灯塔**：`buildLighthouse()` 生成礁岛 + 红白塔身 + 常亮灯室 + 红顶的三维网格，
+   固定在 `s=3006 m, X=4.4 m`，不进 `reefs` 池、不参与碰撞；灯室用加性公告板常亮，
+   扫动光柱由 2D 叠加层统一绘制。`drawLighthouse2D()` 覆盖 WebGL2 缺失的回退路径。
+2. **音乐**：删除 `MELODY` / `themeNote()` / `bgmTick()` 等程序合成旋律，
+   改用 `<audio id="bgm" src="./assets/pirates-march.mp3" loop>`；首次手势后播放，音量 0.46。
+   音频由 `tools/build-bgm.mjs` 以方波主旋律 + 简单低音离线合成，ffmpeg 编成 11.025 kHz / 32 kbps MP3。
+3. **音效降噪**：新增独立 `sfxBus=0.5`，ZzFX 先过总线再到 `master=0.32`，实际幅度约为原设计的 55%。
+4. **文案复核**：修正划桨引导/帮助仍写"点航道 / 空格"、瞭望引导仍写"漏掉掉 1 心"、
+   风暴提示把"加速"算进四机制、海盗后果重复叠加 debuff 名、港口选项"安抚"等过时表述。
+
+### 验收与发布
+
+`node tools/preflight.mjs` 全通过（voyage.html 177.9 KB）；`node tools/qa-voyage.mjs` 71/71。
+新增 V31（本地背景乐 + 音效总线）、V31b（灯塔网格 / 站位 / 点亮）、
+V31c（速度越快背景乐越响：0.39 < 0.46 < 0.64）与 V31d（划桨四型洗牌轮询）四条断言。
+
+### 补充：音量随速联动
+`syncMusicVolume()` 把航速映射为背景乐音量：3 m/s → 0.30、12 m/s → 0.46、18 m/s → 0.68，
+每个固定步长同步一次，仅在差值 >0.005 时写 `<audio>.volume`。音效总线不随速度变化，
+因此加速时音乐相对更响，而判定音仍保持可辨。
+
+### 补充：划桨模式总是同一种的根因与修复
+- 根因一：`G.paddleLesson++` 只在划桨**成功**时执行。失败/中途放弃会停在同一课，
+  下一次仍是同一种教学谱面，看起来像"每次都是 Tap"。
+- 根因二：教学结束后用 `srand()*4` 独立抽样，允许连续抽到同种，无法保证四种都出现。
+- 修复：教学序号在 `startPaddleEvent()` 开场就推进（无论成败）；教学后改用
+  `refillPaddleCycle()` 洗牌 + `nextPaddleKind()` 逐个取用，每轮四种各一次，
+  轮间重洗且新一轮开头不与上一轮结尾同种。
+- 教训："随机"不等于"轮询覆盖"；要保证每种模式都被看见，必须用带状态的队列而不是无记忆抽样。
+  同理，教学状态的推进要绑定"事件出现"而非"事件成功"，否则失败会把玩家锁在同一课。
+发布包 `dist/voyage-v3.5.0.zip`（263.1 KB，含 `assets/pirates-march.mp3`）。
+
+### 经验
+
+- 单文件约束改成"零依赖 + 本地 assets"后，`index.html` 的 `SINGLE FILE` 标签、
+  README 的"单文件"表述与发布包打包脚本必须同步调整，否则文案与交付物不一致。
+- 回退路径的灯塔剪影如果按世界投影分别取塔顶/塔基中心，红白分带会错位成斜条；
+  必须固定同一屏幕中心 `cx`，只按高度插值宽度。
+
+---
+
+## 2026-12-05 · 演示视频重录 v2（高清 / 原声 / 收绳修复）
+
+针对 v1 演示片（374×666、无声、货物 0）的三个问题重录一版，v1 产物与文档未动。
+
+### 改了什么
+
+1. **原声**：`Page.startScreencast` 不含音频轨，改为页面内音频旁路——
+   `AudioContext` 单例化 + 拦截 `AudioNode.connect` 到 destination 时并联
+   `MediaStreamAudioDestinationNode`，`<audio>` 首次 `play()` 时接入 `MediaElementSource`；
+   `MediaRecorder`（opus 128k）分片落盘，按 559 ms 起录偏移 `adelay` 对齐后合流 AAC。
+2. **画质**：screencast 只按 CSS 像素出帧（`maxWidth` 不会放大），把视口改成
+   750×1334 / dsf=1；启用 GPU 并把 `__GLD.RS.scale` 拉到 2；JPEG q90、30 fps、crf 26。
+   成片 750×1334 / 5.3 Mbps（v1 为 374×666 / 1.2 Mbps）。
+3. **收绳**：v1 依赖"点货箱 → 松开 → 再点"，但 `tryHook` 在 `reelCrate` 存在时返回 false，
+   新指针永远进不了 `REEL`，`reelHold` 恒 false → 指针归零 → 必断。
+   改用 F 键（`keyReel`）连续控制：预测式死区（±0.05）+ 0.90/0.08 硬保护，
+   货箱提前到 34 m 对准，挂钩前做礁石风险门。
+4. **划桨**：按键改为逐键阻塞发送（keyDown→30 ms→keyUp），并在按后立刻回读 hits。
+
+### 结果
+
+`docs/demo/voyage-full-run-v3.5-hq.mp4`：185.4 s，750×1334@30，124 MB，AAC 160k；
+零撞礁、满血 5 心、**货物 5/5、0 次绳断**、划桨通过、抵达结算。
+
+### 踩坑（长期价值）
+
+- `file://` 页面的同目录媒体对 WebAudio 仍是跨源：`captureStream()` 直接报错，
+  `MediaElementSource` 静音到 −53 dB；必须 `--allow-file-access-from-files`。
+- `MediaElementSource` **绕过 `<audio>.volume`**，要自己插 Gain 跟随元素音量，
+  否则录到的 BGM 比玩家实际听到的响一档。
+- `Page.startScreencast` 的 `maxWidth/maxHeight` 只做上限，不能放大；
+  想要 2× 分辨率只能把视口本身放大（输入坐标同步 ×2）。
+- 游戏 `adaptQuality()` 会把 3D 内部分辨率降到 0.62（软件渲染下尤其明显）——
+  v1 的"糊"有一半来自这里，不是编码。
+- 划桨日志 `hits` 过期会伪装成"漏拍"：最后一击命中后事件立即结束，
+  必须按完立刻回读，或用 `slowT/speed` 判定成败。
+
+详细推导与代码见 `docs/DEMO-RECORDING.md` §11。

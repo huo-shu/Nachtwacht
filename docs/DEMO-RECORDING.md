@@ -3,6 +3,12 @@
 > 本文是 2026-12-05「录一个完整通关视频」任务的完整技术记录。
 > 对应交付：`docs/demo/voyage-full-run.mp4`（3:04，183.95 s，374×666 @20 fps，27 MB），
 > 录制工具：`tools/record-voyage-demo.mjs`，辅助探针：`tools/probe-steer.mjs`。
+>
+> **v2 重录（同日，高清 + 原声 + 收绳修复）见 §11**：
+> `docs/demo/voyage-full-run-v3.5-hq.mp4`（185.4 s，750×1334 @30 fps，124 MB，带音轨），
+> 工具 `tools/record-voyage-demo-hq.mjs`。v1 交付与文档保留不动。
+> v1 的录制脚本 `record-voyage-demo.mjs` 与探针 `probe-steer.mjs` 已移入本地
+> `history/legacy/`（不随仓库分发）；文中 v1 命令仅作历史复现记录，现行入口是 v2。
 > 游戏规则与版本的唯一真源仍是 `docs/DESIGN-voyage.md`；本文只记录录制任务本身。
 
 ---
@@ -313,3 +319,146 @@ ffprobe -v error -show_entries format=duration,size:stream=width,height,r_frame_
 | `tools/probe-steer.mjs` | 掌舵决策离线探针：决策轨迹 + 撞礁回放 |
 | `docs/WORKLOG.md` | 2026-12-05 条目：交付摘要与四个技术坑 |
 | `docs/DEMO-RECORDING.md` | 本文：完整工作过程、方法、失败记录与经验教训 |
+
+---
+
+## 11. v2 重录（2026-12-05）：高清、原声、收绳修复
+
+### 11.1 交付与结果
+
+| 项 | 结果 |
+|---|---|
+| 视频 | `docs/demo/voyage-full-run-v3.5-hq.mp4`，185.4 s / 124 MB / **750×1334 @30 fps** |
+| 音轨 | AAC 160 kbps，48 kHz 立体声，含游戏 BGM 与全部 WebAudio 音效 |
+| 内容 | 标题（停留 1.6 s）→ 五段 → 灯塔 → 「抵达」结算（货物 5 · 淡水 28） |
+| 操作质量 | 零撞礁、满血 5 心；**货物 5/5、收绳 0 次绳断**；划桨通过 |
+| 工具 | `tools/record-voyage-demo-hq.mjs`（v1 的 `record-voyage-demo.mjs` 保留不动） |
+| 作弊边界 | 仍未使用任何写状态钩子；`__GLD.RS` 只调渲染分辨率，不影响玩法与判定 |
+
+这一版针对 v1 的三个交付问题逐一处理：**没声音、画质糊、收绳必断**。
+
+### 11.2 原声：三条路径都不通，最后走音频旁路
+
+v1 用 `--mute-audio` 启动、`Page.startScreencast` 取帧——screencast **本身不含音轨**，
+所以 MP4 只能无声。可行的采集点只有页面内部，实际试了三层：
+
+1. **`<audio>.captureStream()`**：`SecurityError: Cannot capture from element with
+   cross-origin data`。`file://` 页面里的 `file://` 媒体被当作唯一源，直接否掉。
+2. **`MediaElementSource`**：能建节点，但录到的是 **−53 dB 的近似静音**；
+   同一段 mp3 原文件是 −18 dB。根因同样是跨源：媒体元素进 WebAudio 后被置零。
+   加 `--allow-file-access-from-files` 后电平立刻回到 −18.2 dB。
+3. **WebAudio 音效总线**：`master → ac.destination`，需要在不改游戏代码的前提下旁路。
+
+最终方案（`AUDIO_TAP` 注入，在页面脚本之前执行）：
+
+```js
+// AudioContext 单例化：游戏 new AudioContext() 拿到同一个 ctx
+const Ctor = function(...a){ if(!ctx){ ctx=new Orig(...a); dest=ctx.createMediaStreamDestination(); hook(); } return ctx; };
+// 拦截 connect：任何连到 ctx.destination 的节点，同时并联到 dest
+AudioNode.prototype.connect = function(t, ...rest){
+  const r = oc.call(this, t, ...rest);
+  if (t === ctx.destination) oc.call(this, dest);
+  return r;
+};
+// <audio>：首次 play 时接入 MediaElementSource，并用 Gain 复刻元素音量
+HTMLMediaElement.prototype.play = function(){ /* src→gain(el.volume)→ctx.destination */ };
+```
+
+两个必须知道的细节：
+
+- **`MediaElementSource` 绕过元素自身音量**（实测音量 1.0 与 0.36 录出来一样响），
+  所以必须手动插一个 `GainNode` 跟随 `el.volume`，否则录到的 BGM 会比玩家听到的响 9 dB。
+- **基于时间戳对齐**：录音在首次交互（页面才创建 AudioContext）时启动，
+  `__CAP.startedAt` 与视频 `t0` 同为 `Date.now()`。本片起录偏移 **2347 ms**（开场标题停留 1.6 s + 首次点击），
+  合成时用 `adelay=559:all=1,apad` + `-shortest` 补齐到视频长度。
+
+`MediaRecorder` 以 `audio/webm;codecs=opus` / 128 kbps 分片（1 s），
+每 10 s 取一次 base64 追加写盘；分片按顺序拼接即为合法 WebM。
+最终 `-c:a aac -b:a 160k`。校验：`silencedetect` 只有开头 2.3 s（标题页）静音，全片无断档。
+
+### 11.3 画质：分辨率不是编码问题，是取帧问题
+
+v1 的糊来自三处叠加：
+
+1. **screencast 按 CSS 像素出帧**。视口 375×667、`deviceScaleFactor=2` 时，
+   `Page.startScreencast` 仍返回 **375×667**；把 `maxWidth` 设成 750 也不会放大
+   （实测输出仍是 375）。所以“更高分辨率”只能靠把**视口本身**改成 750×1334。
+2. **三维自适应分辨率在软件渲染下降到 0.62**。`adaptQuality()` 在帧耗时 >15 ms 时
+   每 45 帧降 0.12，`--disable-gpu` 下 SwiftShader 很容易触发，3D 只剩 232×413 再拉伸。
+3. **编码参数**：q55 JPEG + 20 fps + crf 28。
+
+对应修法：
+
+| 项 | v1 | v2 |
+|---|---|---|
+| 视口 | 375×667，dsf=2 | **750×1334，dsf=1**（2D 画布原生 750，文字锐利） |
+| GPU | `--disable-gpu` | 启用（headless-new 可走真实 GPU） |
+| 三维分辨率 | 自适应降到 0.62 | `__GLD.RS.scale=2` 后 `resize`，实测稳定在 2 |
+| 帧率/质量 | JPEG q55 / 20 fps / crf 28 | JPEG **q90** / **30 fps** / **crf 26 / preset medium** |
+| 结果 | 374×666，1.2 Mbps | **750×1334，5.3 Mbps** |
+
+代价是体积从 27 MB 涨到 123 MB。这是 4 倍像素 + 保留水面高频细节的直接结果；
+如需更小，优先降 crf 而不是降分辨率（分辨率决定“清不清”，crf 决定“脏不脏”）。
+
+`--allow-file-access-from-files` 与 GPU 开关通过 `launchBrowser({ gpu, args })`
+传入，`tools/cdp.mjs` 只做了向后兼容的扩展，不影响既有 QA 脚本。
+
+### 11.4 收绳必断：不是控制环，是输入状态机
+
+v1 的机器人确实每次都对准了货箱并挂上钩，但松手后再也拉不回来：
+
+```js
+// voyage.html pointerdown
+if (tryHook(p.x,p.y,rec)) return;   // G.reelCrate 已存在时 tryHook 直接 return false
+...
+// inputStep
+G.reelHold = !!(keyReel || [...pointers.values()].some(r=>r.state==='REEL'));
+```
+
+`tryHook` 在 `G.reelCrate` 存在时返回 `false`，新指针停在 `PENDING`，永远不会变成 `REEL`。
+于是“松开 → 再按”之后 `reelHold` 恒为 false，指针一路掉到 0 → 绳断。
+这不是张力控制调参能解决的问题，**必须换一种输入**。
+
+v2 改用 **F 键（`keyReel`）**：按下抬指针、松开落指针，与指针状态机无关。
+控制律：
+
+```text
+pred = needle + (按住 ? +rate : -1.25*rate) * 0.075   // 预测一个往返周期
+pred > bandPos + 0.05 → 松手
+pred < bandPos - 0.05 → 按住
+needle > 0.90 → 强制松手；needle < 0.08 → 强制按住
+```
+
+另外两处配套修改让“挂上”本身更可靠：
+
+- **提前对准**：货箱进入 34 m 就开始横向靠拢（原先 20 m 才动，留给横移的时间不足 1 s）；
+- **风险门**：挂钩点 14 m 内有礁石就不收（绳比货贵），收绳期间横向限制收紧到 ±1.0 m。
+
+结果：**5 次收绳、5 次成功、0 次绳断**，片尾「货物 5」。两次独立录制（不同随机世界）均为
+0 撞礁 / 货 5 / 0 绳断，交付取第二次（开场多 1.6 s 标题停留）。
+
+### 11.5 划桨：通过，但整局只有一次
+
+第一次划桨（380 m，tap 教学，4 音取 3）三键全中，判定 `通过（hits≥3）`，速度回升 12 m/s。
+随后直到抵达都没有第二次——原因是 `finishPaddleEvent()` 把
+`G.paddleCool` 设为 `TUNE.paddleEvent.cooldownS = 300` 秒，整局 183 s 内不会归零。
+这是当前版本的游戏行为（教学谱面 4 种、冷却 300 s），不是机器人缺陷；
+录制日志里已把这一现象记下来，未改动游戏。
+
+调试期间另有一个**假故障**值得记：结束日志曾显示 `hits=2/3`，看起来像漏了一拍。
+实际是最后一击命中后立即 `finishPaddleEvent()`，随后读到的 `paddleEv` 已是过期快照。
+改为“按完立刻回读 hits”并用 `slowT===0 && speed>=12` 判定成功后才看清真相。
+
+### 11.6 复现
+
+```bash
+# 全程约 3 分钟游戏时间 + 6 分钟编码；需要 GPU 可用的 Chrome/Edge
+node tools/record-voyage-demo-hq.mjs docs/demo/voyage-full-run-v3.5-hq.mp4
+
+# 校验
+ffprobe -v error -show_entries format=duration,size:stream=width,height,r_frame_rate,bit_rate \
+  -of default=noprint_wrappers=1 docs/demo/voyage-full-run-v3.5-hq.mp4
+```
+
+已知限制：随机世界（每轮礁石不同）；音频依赖 `--allow-file-access-from-files`；
+`__GLD.RS=2` 在算力不足的机器上会被游戏自适应降回，画面随之变软但玩法不受影响。
