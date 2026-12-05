@@ -14,3 +14,8 @@ desktop.ini
 # 参赛交付：历史归档、演示原片与发布包不随仓库分发
 history/
 docs/demo/
+deploy/
+.wbapp_*.genie
+
+# 参赛论据包中的视频/抽帧素材仅本地保留
+pitch/media/

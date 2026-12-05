@@ -1,0 +1,76 @@
+PASS A0 __DBG ready
+PASS A0 零外链
+PASS A0 无 JS 错误
+PASS V1 0m 只有掌舵有效（tap 不改速度）  8->8
+PASS V2 300m 解锁划桨（tap 改速度）  8.00->8.37
+PASS V2b 按住加速越过巡航速度并耗水  speed=12.57 water=99.8
+PASS V2c 礁石固定在世界坐标，船向前推进  s=362 rel 41.1->33.6
+PASS V3 1100m 解锁压舱（hold 改 pitch）  0.00->11.35
+PASS V4 1900m 解锁瞭望（左右分侧）  L/R
+PASS V5 淡水归零 30s 失败  result 漂流于 2096 m
+PASS V6 船体归零立即失败  result 沉没于 500 m
+PASS V7 满舱上限 60  waterMax=60
+PASS V8 五段 BPM  84/96/108/120/132
+PASS V9 划桨判定窗  拍上=1.2 反拍=-0.5 近拍=1.2
+PASS V10 压舱用速度换安全  不压=18 压舱=19
+PASS V11 张力收绳 +1 货  货物 0->1
+PASS V12 护盾先承伤，碎后掉红心  盾=0 心=4
+PASS V13 暂停冻结航程  dist 500.00->500.00
+PASS V14 开局 S1 引导，可跳过  guide=steer
+PASS V15 压舱/瞭望按钮逐步出现  false/false true/false true
+PASS V16 六种海山网格可用  1692/1848/1458/1380/720/1122
+PASS V17 点亮光点生成货箱  hits=1 crates=1
+PASS V18 六种海山随机分布（障碍/远山）  障碍 012345 远山 012345
+PASS V19 150m 弹加速引导  dist=150.1 guide=throttle
+PASS V20 货箱引导先于首箱，且 300m 后才出现  guide@420m s=470
+PASS V21 船区短按划桨、长按不误触（调试入口）  水 100.00→99.92→99.92
+PASS V22 划桨非常驻：低速触发  idle=null trig=tap state=paddle
+PASS V23 四种谱面可用  tap/hold/slide/double
+PASS V24 划桨完成后收起并冷却  state=playing speed=11.973333333333333 cool=299.97
+PASS V25 Hold 长条完成  state=playing speed=11.973333333333333
+PASS V26 海盗交货放行并扣货  cargo 3→1 state=playing
+PASS V27 海盗拒绝上 debuff  {"rope":29.983333333333334}
+PASS V28 debuff 到期清除  fog=0
+PASS V29 小浪无效、大浪预警可抬艏  small=0 warn=0.83 press=0.70
+PASS V30 大浪漏按进水  hull=4
+PASS V31 本地背景乐与音效总线  volume=0.39 sfx=0.160 master=0.3199999928474426
+PASS V31b 终点亮灯灯塔建模  mesh=1140 s=3006 glow 0->0.954 D=22.04
+PASS V31c 速度越快背景乐越响  0.39 < 0.46 < 0.64
+PASS V31d 划桨四型洗牌轮询  教学=tap/hold/slide/double 轮询=tap/double/hold/slide/tap/slide/double/hold
+PASS V32 撞礁降速并强制弹划桨  speed=6.60 ev=tap slow=2.5
+PASS V33 划桨与海盗不叠弹  state=paddle pirate=false
+PASS V34 海盗题库扩充且随机出题  pool=20 12次样本=12种
+PASS V35 资源不足选项置灰且不扣  cargo=1 on=false
+PASS V36 Double 两连音无双押  gap=0.300s
+PASS V37 划桨失败降速 3s  speed=6.36 slow=2.95
+PASS V38 漏光不扣血、左侧起雾  hull 5→5 fog=0.18
+PASS V39 点亮减雾  fog=0.35 L=1
+PASS V40 划桨模态冻结航行  dist 500.0→500.0
+PASS V41 HJKL 四键完成四轨  speed=11.96
+PASS V42 鼠标四列命中且不误收绳  state=playing reel=false speed=11.95
+PASS V43 Hold 提前松手失败  note=miss slow=2.97
+PASS V44 Slide / Double 可完成  true/true
+PASS V45 成功回巡航并给恢复缓冲  invuln=1.17 speed=11.97
+PASS V46 浓雾可瞭望驱散、到期可清零  0.549→0.299→0
+PASS V47 海面同时最多 2 个漂浮货箱  maxLive=1 hits=3
+PASS V48 八张引导按序触发（含离港压舱 / 海盗前 120m）  steer,throttle,paddle,crate,ballast,pirate,look,all ballast@1118 pirate@1380
+PASS P1 60s 连续航行无崩溃  dist=166
+PASS P2 1100m 港口触发  state=port dist=1100
+PASS P3 3000m 到港结算  result 抵达
+PASS P4 触摸拖拽掌舵  x 187->351
+PASS P4 再出航按钮命中  playing dist=0
+PASS §9.2 五段截图已生成
+PASS §9.2 五段天色两两 ΔE>20  minΔE=23.5
+PASS §9.2 标题/手势截图已生成
+PASS §9.2 五段主体占比 ≥0.65  span=1
+PASS §9.2 归档截图已生成  25 张 + 拼图
+PASS §9.3 单帧 P95 < 8ms  p95=0.10ms
+PASS §4.2 对象池上限  parts=0 reefs=11 lights=4
+PASS V70 ?seed=11 入口生效  urlSeed=11
+PASS V70b 同种子礁石序列一致  13 座 / 13 座
+PASS V70c 同种子货箱序列一致  609.3m 首箱 s=670
+PASS F1 WebGL2 缺失时不报错  新增错误 0
+PASS F2 回退路径可玩  playing dist=546
+PASS A1 全程无 JS 错误
+
+74 PASS / 0 FAIL

@@ -1,0 +1,10 @@
+PASS g1-line.html  29.7 KB
+PASS g2-one-cell.html  32.4 KB
+PASS g3-which-side.html  25.5 KB
+PASS g4-one-stroke.html  30.0 KB
+PASS g5-step-on-beat.html  35.9 KB
+PASS g6-favor.html  34.8 KB
+PASS voyage.html  178.3 KB
+PASS index.html  2.9 KB
+
+全部通过

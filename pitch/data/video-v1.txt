@@ -1,0 +1,7 @@
+codec_name=h264
+width=374
+height=666
+r_frame_rate=20/1
+bit_rate=1215251
+duration=183.950000
+size=27988315

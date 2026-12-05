@@ -1,0 +1,9 @@
+Archive:  dist/voyage-v3.5.0.zip
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+   182596  2026-12-05 18:57   voyage.html
+     1269  2026-12-05 19:06   README.txt
+        0  2026-12-05 19:06   assets/
+   211530  2026-12-05 10:24   assets/pirates-march.mp3
+---------                     -------
+   395395                     4 files

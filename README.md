@@ -10,7 +10,8 @@
 ## 试玩
 
 - 本地：双击 `voyage.html`。
-- 在线：<https://workbuddy.link/p/REPLACE_ME>（竖屏 375×667 设计，手机可直接玩；首次触摸后开始播放背景乐）。
+- 在线：<https://night-voyage-52272.app.workbuddy.host/?sharecode=W35DVNT7QJ>（竖屏 375×667 设计，
+  手机可直接玩；首次触摸后开始播放背景乐）。
 
 ## 玩法
 
@@ -51,6 +52,11 @@
 固定种子保证**世界序列一致**（礁石 / 货箱 / 海盗题），**不保证**逐帧一致——真实时间与真实输入的事件时序不受种子控制，也不应为此改写主循环。
 
 演示视频由 `tools/record-voyage-demo-hq.mjs` 录制：机器人只发送真实触摸/键盘事件，`__DBG` 仅作只读"视力"，不调用任何写状态钩子。
+
+- 随机版（正常开局）：`docs/demo/voyage-full-run-v3.5-hq.mp4`（185.4 s，0 撞礁，货 5）
+- 固定种子版：`node tools/record-voyage-demo-hq.mjs out.mp4 --seed=7`（世界序列可复现，见 `pitch/data/standard-demo.txt`）
+
+参赛论据包（11 个论点 / 口播稿 / 分镜表 / 终端证据）在 `pitch/`；视频与抽帧素材仅本地保留，不入库。
 
 ## 文件结构
 
