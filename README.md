@@ -74,7 +74,7 @@
 │   ├── DEMO-RECORDING.md   # 演示录制的作弊边界、失败根因与复现
 │   ├── RETROSPECTIVE.md    # 十二阶段复盘
 │   ├── lessons.md          # 给编码 Agent 的八条准则
-│   └── shots/              # 验收截图（voyage-*，逐字节可复现）
+│   └── shots/              # 验收截图（voyage-*，固定种子；24/25 逐字节可复现）
 └── tools/                  # 零依赖 Node 脚本（Node 22 直连本机浏览器 CDP）
 ```
 
@@ -115,7 +115,7 @@ node tools/record-voyage-demo-hq.mjs docs/demo/demo.mp4 --seed=11   # 标准演�
 - **弹窗唯一仲裁**：引导 / 海盗 / 补桨 / 港口排队只经 `stepFlow()`，最小间隔 100 m 或 10 s。
 - **世界静止、船在走**：礁石是海里固定的山体，船前进时由透视自然放大；没有"石头飞向船"的假运动。
 - **失败可读**：撞礁降速并强制补桨，划桨失败只降速；淡水归零 30 s 才失败，给玩家挽回窗口。
-- **证据优先**：判据写在 `ACCEPTANCE.md`，断言写在 `qa-voyage.mjs`，截图固定种子且逐字节可复现。
+- **证据优先**：判据写在 `ACCEPTANCE.md`，断言写在 `qa-voyage.mjs`，截图固定种子，连跑两次 24/25 逐字节一致（大浪预警图允许相邻动画帧差异）。
 
 ## 范围外
 

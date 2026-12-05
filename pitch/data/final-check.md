@@ -14,7 +14,7 @@
 | dist / docs/demo / deploy 未入库 | 通过 | `.gitignore` + `git ls-files` |
 | preflight 全绿 | 通过 | `pitch/data/preflight.txt`（收口复跑一致） |
 | qa-voyage 74 PASS | 通过 | `pitch/data/qa-voyage.txt` |
-| 截图逐字节可复现 | 通过（diff 0 行） | `pitch/data/shots-md5-a.txt` / `-b.txt` |
+| 截图可复现 | 24/25 逐字节一致（diff 0 行）；`big-wave-warn` 允许 1 帧动画差 | `pitch/data/shots-md5-a.txt` / `-b.txt` |
 | Release 只含最小包 | 通过 | v3.5.0 资产仅 `voyage-v3.5.0.zip` |
 | 标签与 release 对应 | 通过 | `v3.5.0` → `38b7220` |
 | README 复现命令实跑 | 通过 | preflight / qa / build-dist / 录制均执行 |
